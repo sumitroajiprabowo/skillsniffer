@@ -1,0 +1,42 @@
+{
+  "name": "skillsniffer",
+  "version": "0.0.0",
+  "description": "Scan AI agent skills, plugins and MCP configs for malicious code before you install them.",
+  "keywords": [
+    "security",
+    "scanner",
+    "claude-code",
+    "agent-skills",
+    "mcp",
+    "plugins",
+    "codex",
+    "cursor",
+    "prompt-injection",
+    "supply-chain"
+  ],
+  "homepage": "https://github.com/sumitroajiprabowo/skillsniffer#readme",
+  "bugs": "https://github.com/sumitroajiprabowo/skillsniffer/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/sumitroajiprabowo/skillsniffer.git"
+  },
+  "license": "MIT",
+  "author": "Sumitro Aji Prabowo",
+  "bin": {
+    "skillsniffer": "bin/skillsniffer.js"
+  },
+  "files": [
+    "bin/skillsniffer.js"
+  ],
+  "engines": {
+    "node": ">=18"
+  },
+  "optionalDependencies": {
+    "skillsniffer-darwin-arm64": "0.0.0",
+    "skillsniffer-darwin-x64": "0.0.0",
+    "skillsniffer-linux-arm64": "0.0.0",
+    "skillsniffer-linux-x64": "0.0.0",
+    "skillsniffer-win32-arm64": "0.0.0",
+    "skillsniffer-win32-x64": "0.0.0"
+  }
+}
