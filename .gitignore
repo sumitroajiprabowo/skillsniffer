@@ -3,3 +3,5 @@
 *.test
 *.out
 coverage.*
+dist/
+npm/out/
