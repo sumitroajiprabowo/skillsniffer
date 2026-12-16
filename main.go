@@ -11,8 +11,9 @@
 //
 // A target is a folder, a file or a GitHub URL, which may name a branch, a
 // tag or a subfolder. With no target, skillsniffer scans the skills, plugins
-// and settings installed for Claude Code, Codex, Cursor, Gemini CLI and
-// OpenCode in the home folder.
+// and settings installed in the home folder for Claude Code, Codex,
+// Antigravity, Gemini CLI, OpenCode, Cursor, Windsurf, GitHub Copilot and
+// other coding agents.
 //
 // The exit code is 0 when no finding reaches --fail-on (high by default),
 // 1 when one does, and 2 on an error. Run "skillsniffer -h" for every flag,
