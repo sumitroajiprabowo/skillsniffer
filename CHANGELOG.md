@@ -6,6 +6,8 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+## [0.1.1] - 2026-12-17
+
 ### Added
 
 - Running with no arguments now also scans Antigravity (`~/.gemini/config`), Claude Desktop,
@@ -37,5 +39,6 @@ First release.
 This project was briefly published as `skillvet` before its first release and renamed, because
 other tools already use that name. Rule IDs changed from `SV` to `SN` with the rename.
 
-[Unreleased]: https://github.com/sumitroajiprabowo/skillsniffer/compare/v0.1.0...HEAD
+[Unreleased]: https://github.com/sumitroajiprabowo/skillsniffer/compare/v0.1.1...HEAD
+[0.1.1]: https://github.com/sumitroajiprabowo/skillsniffer/compare/v0.1.0...v0.1.1
 [0.1.0]: https://github.com/sumitroajiprabowo/skillsniffer/releases/tag/v0.1.0
