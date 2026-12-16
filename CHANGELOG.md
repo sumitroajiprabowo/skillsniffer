@@ -6,6 +6,18 @@ All notable changes are listed here. The format follows
 
 ## [Unreleased]
 
+### Added
+
+- Running with no arguments now also scans Antigravity (`~/.gemini/config`), Claude Desktop,
+  Windsurf, GitHub Copilot, Kiro, Qwen Code, Amp, Goose, Droid and the skills folders of a dozen
+  other agents, plus the global instruction files `CLAUDE.md`, `AGENTS.md` and `GEMINI.md`.
+
+### Fixed
+
+- A target that is a link, such as `~/.claude/skills` kept in a dotfiles repository, is followed
+  and scanned. Before, only the link itself was reported.
+- Agent locations that link to the same file are scanned once.
+
 ## [0.1.0]
 
 First release.
