@@ -1,6 +1,23 @@
-// Command skillsniffer checks AI agent skills, plugins and configs for
-// hidden instructions, credential theft and other malicious patterns
-// before you install them.
+// Command skillsniffer checks AI agent skills, plugins and MCP configs for
+// hidden instructions, credential theft and other malicious patterns before
+// you install them.
+//
+// Usage:
+//
+//	skillsniffer                              scan what your agents already have installed
+//	skillsniffer [scan] [flags] <target>...   scan folders, files or GitHub URLs
+//	skillsniffer rules [--markdown]           list the rules
+//	skillsniffer version                      print the version
+//
+// A target is a folder, a file or a GitHub URL, which may name a branch, a
+// tag or a subfolder. With no target, skillsniffer scans the skills, plugins
+// and settings installed for Claude Code, Codex, Cursor, Gemini CLI and
+// OpenCode in the home folder.
+//
+// The exit code is 0 when no finding reaches --fail-on (high by default),
+// 1 when one does, and 2 on an error. Run "skillsniffer -h" for every flag,
+// and see https://github.com/sumitroajiprabowo/skillsniffer/blob/main/docs/rules.md
+// for what each rule checks.
 package main
 
 import (
