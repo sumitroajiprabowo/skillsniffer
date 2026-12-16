@@ -102,6 +102,16 @@ func Scan(root string, rs []rules.Rule, opt Options) (Result, error) {
 	if err != nil {
 		return res, err
 	}
+	// A root that is itself a link, such as a skills folder kept in a
+	// dotfiles repository, is what the user asked for: scan what it points to.
+	if info.Mode()&fs.ModeSymlink != 0 {
+		if absRoot, err = filepath.EvalSymlinks(absRoot); err != nil {
+			return res, err
+		}
+		if info, err = os.Stat(absRoot); err != nil {
+			return res, err
+		}
+	}
 	// Paths in findings are relative to base: the root folder, or the
 	// folder that holds the file when a single file is scanned.
 	base := absRoot
