@@ -8,7 +8,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/sumitroajiprabowo/skillvet/internal/rules"
+	"github.com/sumitroajiprabowo/skillsniffer/internal/rules"
 )
 
 // Limits that keep a hostile archive (a zip bomb) from exhausting memory.

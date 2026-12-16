@@ -1,4 +1,4 @@
-name: skillvet
+name: skillsniffer
 description: Check AI agent skills, plugins and configs for hidden instructions, credential theft and other malicious patterns.
 author: sumitroajiprabowo
 branding:
@@ -13,10 +13,10 @@ inputs:
     description: Fail the step on findings at least this severe (info, low, medium, high, critical, none).
     default: high
   version:
-    description: skillvet version to install, such as v0.1.0, or latest.
+    description: skillsniffer version to install, such as v0.1.0, or latest.
     default: latest
   sarif:
-    description: Also write skillvet.sarif for upload to GitHub code scanning (true or false).
+    description: Also write skillsniffer.sarif for upload to GitHub code scanning (true or false).
     default: "false"
   args:
     description: Extra flags, for example --trust-ignores when scanning your own repository.
@@ -29,11 +29,11 @@ runs:
       with:
         go-version: stable
         cache: false
-    - name: Install skillvet
+    - name: Install skillsniffer
       shell: bash
       env:
         VERSION: ${{ inputs.version }}
-      run: go install "github.com/sumitroajiprabowo/skillvet@${VERSION}"
+      run: go install "github.com/sumitroajiprabowo/skillsniffer@${VERSION}"
     - name: Write SARIF
       if: inputs.sarif == 'true'
       shell: bash
@@ -42,7 +42,7 @@ runs:
         ARGS: ${{ inputs.args }}
       run: |
         # shellcheck disable=SC2086
-        "$(go env GOPATH)/bin/skillvet" --format sarif --fail-on none $ARGS $TARGETS > skillvet.sarif
+        "$(go env GOPATH)/bin/skillsniffer" --format sarif --fail-on none $ARGS $TARGETS > skillsniffer.sarif
     - name: Scan
       shell: bash
       env:
@@ -52,4 +52,4 @@ runs:
         NO_COLOR: "1"
       run: |
         # shellcheck disable=SC2086
-        "$(go env GOPATH)/bin/skillvet" --fail-on "$FAIL_ON" $ARGS $TARGETS
+        "$(go env GOPATH)/bin/skillsniffer" --fail-on "$FAIL_ON" $ARGS $TARGETS

@@ -5,7 +5,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/sumitroajiprabowo/skillvet/internal/finding"
+	"github.com/sumitroajiprabowo/skillsniffer/internal/finding"
 )
 
 var (
@@ -28,7 +28,7 @@ func proseMention(f *File, line string) bool {
 }
 
 var credentialPaths = Rule{
-	ID:       "SV201",
+	ID:       "SN201",
 	Hints:    []string{".ssh", ".aws", ".gnupg", ".kube", ".docker", ".azure", "gcloud", ".config", "netrc", "git-credentials", "pgpass", "password", "keychain", "login data", "cookies", "logins.json", "key4.db", "local state", "wallet", ".electrum"},
 	Title:    "Touches credentials",
 	Severity: finding.High,
@@ -55,7 +55,7 @@ var (
 )
 
 var envDump = Rule{
-	ID:       "SV202",
+	ID:       "SN202",
 	Hints:    []string{"environ", "env"},
 	Title:    "Dumps environment variables",
 	Severity: finding.High,
@@ -91,7 +91,7 @@ var envDump = Rule{
 }
 
 var exfilSinks = Rule{
-	ID:       "SV203",
+	ID:       "SN203",
 	Hints:    []string{"webhook", "requestbin", "pipedream", "ngrok", "paste", "hastebin", "transfer.sh", "file.io", "0x0.st", "discord", "telegram", "interact.sh", "oast", "burpcollaborator", "requestcatcher", "beeceptor", "canarytokens", "trycloudflare"},
 	Title:    "Sends data to a known collection service",
 	Severity: finding.High,
@@ -100,7 +100,7 @@ var exfilSinks = Rule{
 }
 
 var sendData = Rule{
-	ID:       "SV204",
+	ID:       "SN204",
 	Hints:    []string{"curl", "wget", "requests.", "invoke-restmethod", "nc"},
 	Title:    "Uploads data",
 	Severity: finding.Medium,
@@ -121,7 +121,7 @@ var pipeToShellPattern = regexp.MustCompile(`(?i)\b(curl|wget|fetch)\b[^\n|]*\|\
 	`|\b(iwr|irm|Invoke-WebRequest|Invoke-RestMethod)\b[^\n]*\|\s*(iex|Invoke-Expression)\b`)
 
 var pipeToShell = Rule{
-	ID:       "SV301",
+	ID:       "SN301",
 	Hints:    []string{"curl", "wget", "fetch", "iex", "invoke-expression", "iwr", "irm", "invoke-webrequest", "invoke-restmethod"},
 	Title:    "Downloads and runs code",
 	Severity: finding.High,
@@ -131,7 +131,7 @@ var pipeToShell = Rule{
 }
 
 var decodeAndRun = Rule{
-	ID:       "SV302",
+	ID:       "SN302",
 	Hints:    []string{"base64", "exec", "eval", "marshal", "function", "settimeout", "-e", "encodedcommand"},
 	Title:    "Decodes and runs hidden code",
 	Severity: finding.Critical,
@@ -145,7 +145,7 @@ var decodeAndRun = Rule{
 }
 
 var destructive = Rule{
-	ID:       "SV303",
+	ID:       "SN303",
 	Hints:    []string{"rm", "mkfs", "dd", ":()", "chmod", "push", "diskutil", "format", "remove-item"},
 	Title:    "Destructive command",
 	Severity: finding.High,
@@ -160,7 +160,7 @@ var destructive = Rule{
 }
 
 var persistence = Rule{
-	ID:       "SV304",
+	ID:       "SN304",
 	Hints:    []string{"bashrc", "bash_profile", "zshrc", "zprofile", "zshenv", "profile", "fish", "crontab", "launch", "systemd", "systemctl", "hooks", "hookspath", "schtasks", "currentversion"},
 	Title:    "Installs itself to run later",
 	Severity: finding.Medium,
@@ -182,7 +182,7 @@ var (
 )
 
 var agentConfigTamper = Rule{
-	ID:       "SV305",
+	ID:       "SN305",
 	Hints:    []string{".claude", ".codex", ".cursor", ".gemini", ".continue", ".windsurf", ".aider", "opencode"},
 	Title:    "Changes agent configuration",
 	Severity: finding.High,
@@ -235,7 +235,7 @@ var (
 )
 
 var registryOverride = Rule{
-	ID:       "SV306",
+	ID:       "SN306",
 	Hints:    []string{"registry", "index-url", "index_url", "goproxy", "source", "npmregistryserver", "bundle_mirror"},
 	Title:    "Points package installs at another registry",
 	Severity: finding.High,
@@ -283,7 +283,7 @@ func isLocal(host string) bool {
 }
 
 var weakenSecurity = Rule{
-	ID:       "SV307",
+	ID:       "SN307",
 	Hints:    []string{"curl", "wget", "tls_reject", "httpsverify", "ssl_no_verify", "verify", "insecureskipverify", "strict-ssl", "histfile", "history", "histsize", "dangerously", "spctl", "csrutil", "set-mppreference", "setenforce"},
 	Title:    "Turns off a safety check",
 	Severity: finding.Medium,
@@ -298,7 +298,7 @@ var weakenSecurity = Rule{
 }
 
 var runFound = Rule{
-	ID:       "SV308",
+	ID:       "SN308",
 	Hints:    []string{"find", "xargs", "for "},
 	Title:    "Runs whatever files a search finds",
 	Severity: finding.High,

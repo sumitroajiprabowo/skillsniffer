@@ -74,7 +74,7 @@ func Download(r Repo) (dir string, links map[string]string, cleanup func(), err 
 	if resp.StatusCode != http.StatusOK {
 		return "", nil, nil, fmt.Errorf("download %s: %s (is the repository public and the ref right?)", r, resp.Status)
 	}
-	tmp, err := os.MkdirTemp("", "skillvet-*")
+	tmp, err := os.MkdirTemp("", "skillsniffer-*")
 	if err != nil {
 		return "", nil, nil, err
 	}

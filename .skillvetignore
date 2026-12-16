@@ -1,2 +1,0 @@
-# skillvet's own rules contain the patterns they look for.
-internal/rules/*.go

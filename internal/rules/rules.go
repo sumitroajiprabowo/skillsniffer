@@ -1,4 +1,4 @@
-// Package rules holds the checks skillvet runs on every file of a skill,
+// Package rules holds the checks skillsniffer runs on every file of a skill,
 // plugin or agent config. Every rule is deterministic: no network, no LLM.
 package rules
 
@@ -9,7 +9,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/sumitroajiprabowo/skillvet/internal/finding"
+	"github.com/sumitroajiprabowo/skillsniffer/internal/finding"
 )
 
 // File is one file handed to the rules.
@@ -24,7 +24,7 @@ type File struct {
 	LinkEscapes bool
 	// InArchive is true for files read from inside a zip, docx or similar.
 	InArchive bool
-	// TrustIgnores makes "skillvet:ignore" comments take effect. It is off
+	// TrustIgnores makes "skillsniffer:ignore" comments take effect. It is off
 	// by default, because a malicious skill could use them to hide itself.
 	TrustIgnores bool
 
@@ -192,7 +192,7 @@ func warnsAgainst(before string) bool {
 	return strings.HasSuffix(t, "\"") || strings.HasSuffix(t, "“") || strings.HasSuffix(t, "'") || strings.HasSuffix(t, "`")
 }
 
-// suppressed reports whether the line carries "skillvet:ignore", either bare
+// suppressed reports whether the line carries "skillsniffer:ignore", either bare
 // or followed by this rule's ID.
 func suppressed(f *File, line int, id string) bool {
 	if !f.TrustIgnores || line < 1 || !f.Text {
@@ -203,12 +203,12 @@ func suppressed(f *File, line int, id string) bool {
 		return false
 	}
 	l := lines[line-1]
-	i := strings.Index(l, "skillvet:ignore")
+	i := strings.Index(l, "skillsniffer:ignore")
 	if i < 0 {
 		return false
 	}
-	rest := strings.TrimSpace(l[i+len("skillvet:ignore"):])
-	if rest == "" || !strings.HasPrefix(rest, "SV") {
+	rest := strings.TrimSpace(l[i+len("skillsniffer:ignore"):])
+	if rest == "" || !strings.HasPrefix(rest, "SN") {
 		return true
 	}
 	for _, f := range strings.FieldsFunc(rest, func(r rune) bool { return r == ',' || r == ' ' }) {

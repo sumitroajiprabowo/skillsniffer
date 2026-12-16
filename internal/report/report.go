@@ -8,9 +8,9 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/sumitroajiprabowo/skillvet/internal/finding"
-	"github.com/sumitroajiprabowo/skillvet/internal/rules"
-	"github.com/sumitroajiprabowo/skillvet/internal/scanner"
+	"github.com/sumitroajiprabowo/skillsniffer/internal/finding"
+	"github.com/sumitroajiprabowo/skillsniffer/internal/rules"
+	"github.com/sumitroajiprabowo/skillsniffer/internal/scanner"
 )
 
 // Text writes a report meant for a person at a terminal.
@@ -73,7 +73,7 @@ func Summary(results []scanner.Result) string {
 		}
 	}
 	if total == 0 {
-		return "No findings. That means none of skillvet's checks matched, not that the code is safe; still read what you install."
+		return "No findings. That means none of skillsniffer's checks matched, not that the code is safe; still read what you install."
 	}
 	var parts []string
 	for s := finding.Critical; s >= finding.Info; s-- {
@@ -96,7 +96,7 @@ func JSON(w io.Writer, results []scanner.Result, version string) error {
 		Tool    string           `json:"tool"`
 		Version string           `json:"version"`
 		Results []scanner.Result `json:"results"`
-	}{"skillvet", version, results})
+	}{"skillsniffer", version, results})
 }
 
 // SARIF writes SARIF 2.1.0, the format GitHub code scanning reads.
@@ -163,7 +163,7 @@ func SARIF(w io.Writer, results []scanner.Result, version string) error {
 		x.ID, x.Name = def.ID, def.Title
 		x.ShortDescription = msg{def.Title}
 		x.FullDescription = msg{def.Why}
-		x.HelpURI = "https://github.com/sumitroajiprabowo/skillvet/blob/main/docs/rules.md#" + strings.ToLower(def.ID)
+		x.HelpURI = "https://github.com/sumitroajiprabowo/skillsniffer/blob/main/docs/rules.md#" + strings.ToLower(def.ID)
 		x.Default.Level = level(def.Severity)
 		x.Properties = map[string]any{"security-severity": securitySeverity(def.Severity), "tags": []string{"security"}}
 		rs = append(rs, x)
@@ -179,9 +179,9 @@ func SARIF(w io.Writer, results []scanner.Result, version string) error {
 		"version": "2.1.0",
 		"runs": []any{map[string]any{
 			"tool": map[string]any{"driver": map[string]any{
-				"name":           "skillvet",
+				"name":           "skillsniffer",
 				"version":        version,
-				"informationUri": "https://github.com/sumitroajiprabowo/skillvet",
+				"informationUri": "https://github.com/sumitroajiprabowo/skillsniffer",
 				"rules":          rs,
 			}},
 			"results": out,

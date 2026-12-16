@@ -1,4 +1,4 @@
-// Command skillvet checks AI agent skills, plugins and configs for
+// Command skillsniffer checks AI agent skills, plugins and configs for
 // hidden instructions, credential theft and other malicious patterns
 // before you install them.
 package main
@@ -7,7 +7,7 @@ import (
 	"os"
 	"runtime/debug"
 
-	"github.com/sumitroajiprabowo/skillvet/internal/cli"
+	"github.com/sumitroajiprabowo/skillsniffer/internal/cli"
 )
 
 // version is set at build time with -ldflags "-X main.version=...".

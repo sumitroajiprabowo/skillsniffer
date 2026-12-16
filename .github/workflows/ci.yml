@@ -56,7 +56,7 @@ jobs:
       - run: go install golang.org/x/vuln/cmd/govulncheck@latest
       - run: govulncheck ./...
 
-  # skillvet scans itself. Its own rule sources are excluded in .skillvetignore.
+  # skillsniffer scans itself. Its own rule sources are excluded in .skillsnifferignore.
   dogfood:
     runs-on: ubuntu-latest
     steps:
@@ -79,5 +79,5 @@ jobs:
           sarif: "true"
       - name: SARIF was written
         run: |
-          test -s skillvet.sarif
-          grep -q '"name": "skillvet"' skillvet.sarif
+          test -s skillsniffer.sarif
+          grep -q '"name": "skillsniffer"' skillsniffer.sarif

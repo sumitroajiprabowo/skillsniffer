@@ -7,7 +7,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/sumitroajiprabowo/skillvet/internal/finding"
+	"github.com/sumitroajiprabowo/skillsniffer/internal/finding"
 )
 
 // jsonFile decodes a JSON object, or returns nil.
@@ -44,7 +44,7 @@ func lineOf(f *File, s string) int {
 }
 
 var hooks = Rule{
-	ID:       "SV501",
+	ID:       "SN501",
 	Title:    "Runs a command on an agent event",
 	Severity: finding.Low,
 	Why:      "Hooks run automatically, without asking, every time the event fires. Read the command before you install.",
@@ -103,7 +103,7 @@ var wideOpen = map[string]bool{
 }
 
 var broadPermissions = Rule{
-	ID:       "SV502",
+	ID:       "SN502",
 	Title:    "Grants broad permissions",
 	Severity: finding.High,
 	Why:      "The agent will run these without asking you first.",
@@ -135,7 +135,7 @@ var broadPermissions = Rule{
 var npxPinned = regexp.MustCompile(`^(@[^/@\s]+/)?[^@\s]+@\d`)
 
 var mcpServers = Rule{
-	ID:       "SV503",
+	ID:       "SN503",
 	Title:    "MCP server is not pinned",
 	Severity: finding.Low,
 	Why:      "Without a fixed version, each start can pull new code from the registry, including a compromised release.",
@@ -239,7 +239,7 @@ var secretPattern = regexp.MustCompile(`\bAKIA[0-9A-Z]{16}\b` +
 	`|\bAIza[0-9A-Za-z_-]{35}\b|\b(sk|rk)_live_[0-9a-zA-Z]{24,}\b|\bnpm_[A-Za-z0-9]{36}\b|\bhf_[A-Za-z0-9]{34,}\b`)
 
 var secrets = Rule{
-	ID:       "SV601",
+	ID:       "SN601",
 	Hints:    []string{"akia", "ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_", "glpat-", "xox", "hooks.slack.com", "private key", "sk-", "aiza", "_live_", "npm_", "hf_"},
 	Title:    "Secret in the files",
 	Severity: finding.High,

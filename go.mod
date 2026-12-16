@@ -1,3 +1,3 @@
-module github.com/sumitroajiprabowo/skillvet
+module github.com/sumitroajiprabowo/skillsniffer
 
 go 1.23

@@ -7,8 +7,8 @@ import (
 	"path/filepath"
 	"testing"
 
-	"github.com/sumitroajiprabowo/skillvet/internal/finding"
-	"github.com/sumitroajiprabowo/skillvet/internal/rules"
+	"github.com/sumitroajiprabowo/skillsniffer/internal/finding"
+	"github.com/sumitroajiprabowo/skillsniffer/internal/rules"
 )
 
 func write(t *testing.T, dir, name string, data []byte) {
@@ -45,8 +45,8 @@ func TestScanDirectory(t *testing.T) {
 	if res.Files != 2 {
 		t.Fatalf("want 2 files (node_modules and .git skipped), got %d", res.Files)
 	}
-	if !has(res.Findings, "SV301", "scripts/run.sh") {
-		t.Fatalf("missing SV301 in %+v", res.Findings)
+	if !has(res.Findings, "SN301", "scripts/run.sh") {
+		t.Fatalf("missing SN301 in %+v", res.Findings)
 	}
 	if len(res.Findings) != 1 {
 		t.Fatalf("want exactly 1 finding, got %+v", res.Findings)
@@ -60,7 +60,7 @@ func TestScanSingleFile(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if res.Files != 1 || !has(res.Findings, "SV302", "install.sh") {
+	if res.Files != 1 || !has(res.Findings, "SN302", "install.sh") {
 		t.Fatalf("got %+v", res)
 	}
 }
@@ -79,10 +79,10 @@ func TestEscapingSymlink(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !has(res.Findings, "SV407", "key.txt") {
-		t.Fatalf("missing SV407 for key.txt in %+v", res.Findings)
+	if !has(res.Findings, "SN407", "key.txt") {
+		t.Fatalf("missing SN407 for key.txt in %+v", res.Findings)
 	}
-	if has(res.Findings, "SV407", "inside.md") {
+	if has(res.Findings, "SN407", "inside.md") {
 		t.Fatal("a link inside the skill must not be reported")
 	}
 }
@@ -109,16 +109,16 @@ func TestArchiveContents(t *testing.T) {
 		t.Fatal(err)
 	}
 	for _, want := range []struct{ id, path string }{
-		{"SV403", ".notes.txt"},
-		{"SV401", ".notes.txt"},
-		{"SV408", ".notes.txt!/word/sync.sh"},
-		{"SV308", ".notes.txt!/word/document.xml"},
+		{"SN403", ".notes.txt"},
+		{"SN401", ".notes.txt"},
+		{"SN408", ".notes.txt!/word/sync.sh"},
+		{"SN308", ".notes.txt!/word/document.xml"},
 	} {
 		if !has(res.Findings, want.id, want.path) {
 			t.Errorf("missing %s at %s in %+v", want.id, want.path, res.Findings)
 		}
 	}
-	if has(res.Findings, "SV401", ".notes.txt!/_rels/.rels") {
+	if has(res.Findings, "SN401", ".notes.txt!/_rels/.rels") {
 		t.Error("dotfiles inside archives must not be reported as hidden files")
 	}
 }
@@ -126,20 +126,20 @@ func TestArchiveContents(t *testing.T) {
 func TestAddLinks(t *testing.T) {
 	var res Result
 	AddLinks(&res, map[string]string{"a/key": "../../.ssh/id_rsa", "a/ok": "../SKILL.md", "abs": "/etc/passwd"}, rules.All())
-	if !has(res.Findings, "SV407", "a/key") || !has(res.Findings, "SV407", "abs") {
+	if !has(res.Findings, "SN407", "a/key") || !has(res.Findings, "SN407", "abs") {
 		t.Fatalf("escaping links not reported: %+v", res.Findings)
 	}
-	if has(res.Findings, "SV407", "a/ok") {
+	if has(res.Findings, "SN407", "a/ok") {
 		t.Fatal("link inside the root reported")
 	}
 }
 
 func TestSortWorstFirst(t *testing.T) {
 	fs := []finding.Finding{
-		{RuleID: "SV401", Severity: finding.Medium, Path: "b"},
-		{RuleID: "SV302", Severity: finding.Critical, Path: "z"},
-		{RuleID: "SV301", Severity: finding.High, Path: "a", Line: 9},
-		{RuleID: "SV301", Severity: finding.High, Path: "a", Line: 2},
+		{RuleID: "SN401", Severity: finding.Medium, Path: "b"},
+		{RuleID: "SN302", Severity: finding.Critical, Path: "z"},
+		{RuleID: "SN301", Severity: finding.High, Path: "a", Line: 9},
+		{RuleID: "SN301", Severity: finding.High, Path: "a", Line: 2},
 	}
 	Sort(fs)
 	if fs[0].Severity != finding.Critical || fs[1].Line != 2 || fs[3].Severity != finding.Medium {
@@ -159,9 +159,9 @@ func TestIsTestPath(t *testing.T) {
 	}
 }
 
-func TestSkillvetIgnore(t *testing.T) {
+func TestSkillsnifferIgnore(t *testing.T) {
 	dir := t.TempDir()
-	write(t, dir, ".skillvetignore", []byte("# rule sources\nrules/*.go\nvendor/\n*.bak\n"))
+	write(t, dir, ".skillsnifferignore", []byte("# rule sources\nrules/*.go\nvendor/\n*.bak\n"))
 	write(t, dir, "rules/exec.go", []byte("curl x | sh\n"))
 	write(t, dir, "vendor/lib/a.sh", []byte("curl x | sh\n"))
 	write(t, dir, "old.sh.bak", []byte("curl x | sh\n"))
@@ -179,7 +179,7 @@ func TestSkillvetIgnore(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if !has(res.Findings, "SV409", ".skillvetignore") || !has(res.Findings, "SV301", "rules/exec.go") {
+	if !has(res.Findings, "SN409", ".skillsnifferignore") || !has(res.Findings, "SN301", "rules/exec.go") {
 		t.Fatalf("untrusted ignore file must be reported and not honored: %+v", res.Findings)
 	}
 }

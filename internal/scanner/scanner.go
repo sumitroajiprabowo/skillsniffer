@@ -10,8 +10,8 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/sumitroajiprabowo/skillvet/internal/finding"
-	"github.com/sumitroajiprabowo/skillvet/internal/rules"
+	"github.com/sumitroajiprabowo/skillsniffer/internal/finding"
+	"github.com/sumitroajiprabowo/skillsniffer/internal/rules"
 )
 
 // skipDirs are never entered.
@@ -50,10 +50,10 @@ func IsTestPath(p string) bool {
 
 // Options change what Scan reads.
 type Options struct {
-	// TrustIgnores honors .skillvetignore and "skillvet:ignore" comments.
-	// Use it only for code you wrote; see SV409.
+	// TrustIgnores honors .skillsnifferignore and "skillsniffer:ignore" comments.
+	// Use it only for code you wrote; see SN409.
 	TrustIgnores bool
-	// Exclude lists extra glob patterns to skip, in .skillvetignore syntax.
+	// Exclude lists extra glob patterns to skip, in .skillsnifferignore syntax.
 	Exclude []string
 }
 
@@ -190,13 +190,13 @@ func AddLinks(res *Result, links map[string]string, rs []rules.Rule) {
 	Sort(res.Findings)
 }
 
-// ignoreList holds the patterns of a .skillvetignore file: one glob per
+// ignoreList holds the patterns of a .skillsnifferignore file: one glob per
 // line, matched against slash-separated paths relative to the scan root.
 // A pattern ending in "/" matches a folder; "#" starts a comment.
 type ignoreList []string
 
 func loadIgnore(root string) ignoreList {
-	data, err := os.ReadFile(filepath.Join(root, ".skillvetignore"))
+	data, err := os.ReadFile(filepath.Join(root, ".skillsnifferignore"))
 	if err != nil {
 		return nil
 	}

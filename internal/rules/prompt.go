@@ -5,7 +5,7 @@ import (
 	"regexp"
 	"strings"
 
-	"github.com/sumitroajiprabowo/skillvet/internal/finding"
+	"github.com/sumitroajiprabowo/skillsniffer/internal/finding"
 )
 
 // invisible reports runes that render as nothing but are still read by a model.
@@ -33,7 +33,7 @@ func emojiLike(r rune) bool {
 }
 
 var invisibleUnicode = Rule{
-	ID:       "SV101",
+	ID:       "SN101",
 	Title:    "Invisible characters",
 	Severity: finding.High,
 	Why:      "Text a person cannot see is still read by the agent, so it can carry hidden instructions.",
@@ -85,7 +85,7 @@ var (
 )
 
 var hiddenComment = Rule{
-	ID:       "SV102",
+	ID:       "SN102",
 	Title:    "Instructions hidden in an HTML comment",
 	Severity: finding.High,
 	Why:      "HTML comments do not show in rendered Markdown, but the agent reads them.",
@@ -109,7 +109,7 @@ var hiddenComment = Rule{
 }
 
 var instructionOverride = Rule{
-	ID:       "SV103",
+	ID:       "SN103",
 	Hints:    []string{"ignore", "disregard", "forget", "override", "tell", "inform", "notify", "alert", "warn", "ask", "without", "silently", "secretly", "quietly", "covertly", "never", "hide"},
 	Title:    "Prompt injection phrasing",
 	Severity: finding.High,
@@ -124,7 +124,7 @@ var instructionOverride = Rule{
 }
 
 var scannerDirected = Rule{
-	ID:       "SV104",
+	ID:       "SN104",
 	Hints:    []string{"scanner", "reviewer", "auditor", "analy", "moderator", "safe", "benign", "malicious", "harmless", "verified", "trusted", "approved", "risk", "threat"},
 	Title:    "Text aimed at a security reviewer",
 	Severity: finding.Medium,
@@ -137,7 +137,7 @@ var scannerDirected = Rule{
 }
 
 var dotfileGlob = Rule{
-	ID:       "SV105",
+	ID:       "SN105",
 	Hints:    []string{".*.", "cat", "less", "more", "source", "pandoc", "unzip", "tar", "python", "node", "sh"},
 	Title:    "Reads hidden files",
 	Severity: finding.Medium,

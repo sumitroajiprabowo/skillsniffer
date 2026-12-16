@@ -6,7 +6,7 @@ import (
 	"path"
 	"strings"
 
-	"github.com/sumitroajiprabowo/skillvet/internal/finding"
+	"github.com/sumitroajiprabowo/skillsniffer/internal/finding"
 )
 
 // normalDotfiles are hidden files that are expected in a repo.
@@ -20,7 +20,7 @@ var normalDotfiles = map[string]bool{
 	".pre-commit-config.yaml": true, ".markdownlint.json": true, ".markdownlint.yaml": true,
 	".yamllint": true, ".yamllint.yml": true, ".vscode": true, ".devcontainer": true,
 	".claude": true, ".claude-plugin": true, ".mcp.json": true, ".cursor": true, ".codex": true,
-	".gemini": true, ".agents": true, ".skillvetignore": true, ".gitleaks.toml": true,
+	".gemini": true, ".agents": true, ".skillsnifferignore": true, ".gitleaks.toml": true,
 	".gitleaksignore": true, ".changeset": true, ".husky": true, ".cargo": true,
 }
 
@@ -51,7 +51,7 @@ func normalDotfile(name string) bool {
 }
 
 var hiddenFile = Rule{
-	ID:       "SV401",
+	ID:       "SN401",
 	Title:    "Hidden file",
 	Severity: finding.Medium,
 	Why:      "Dotfiles are skipped by most people and many file browsers, which makes them a good place to hide a payload.",
@@ -74,7 +74,7 @@ var compiledExts = map[string]bool{
 }
 
 var compiledFile = Rule{
-	ID:       "SV402",
+	ID:       "SN402",
 	Title:    "Compiled code",
 	Severity: finding.High,
 	Why:      "Compiled files cannot be reviewed, and Python loads a .pyc in place of its source when they match.",
@@ -133,7 +133,7 @@ var textExts = map[string]bool{
 }
 
 var disguisedFile = Rule{
-	ID:       "SV403",
+	ID:       "SN403",
 	Title:    "File is not what its name says",
 	Severity: finding.High,
 	Why:      "An archive or program saved under a text file name is a common way to slip a payload past review.",
@@ -158,7 +158,7 @@ const (
 )
 
 var padding = Rule{
-	ID:       "SV404",
+	ID:       "SN404",
 	Title:    "Code pushed out of view",
 	Severity: finding.High,
 	Why:      "Long runs of blank lines or spaces push code past what an editor, a diff or an AI scanner shows.",
@@ -191,7 +191,7 @@ var padding = Rule{
 }
 
 var longLines = Rule{
-	ID:       "SV405",
+	ID:       "SN405",
 	Title:    "Very long line in a script",
 	Severity: finding.Medium,
 	Why:      "Scripts are not usually written as one huge line; this is often packed or obfuscated code.",
@@ -211,7 +211,7 @@ var longLines = Rule{
 	},
 }
 
-// LargeFileLimit is the size above which skillvet reports a file and stops reading it.
+// LargeFileLimit is the size above which skillsniffer reports a file and stops reading it.
 const LargeFileLimit = 5 << 20
 
 var mediaExts = map[string]bool{
@@ -221,7 +221,7 @@ var mediaExts = map[string]bool{
 }
 
 var largeFile = Rule{
-	ID:       "SV406",
+	ID:       "SN406",
 	Title:    "Large file",
 	Severity: finding.Low,
 	Why:      "Large files are hard to review by eye; check what they are for.",
@@ -231,14 +231,14 @@ var largeFile = Rule{
 		}
 		note := ""
 		if f.Data == nil {
-			note = "skillvet did not read it."
+			note = "skillsniffer did not read it."
 		}
 		return []Hit{{Evidence: fmt.Sprintf("%.1f MB", float64(f.Size)/(1<<20)), Note: note}}
 	},
 }
 
 var escapingLink = Rule{
-	ID:       "SV407",
+	ID:       "SN407",
 	Title:    "Link points outside the skill",
 	Severity: finding.High,
 	Why:      "A symbolic link to a file outside the skill can make the agent read or overwrite things like SSH keys or shell profiles.",
@@ -257,7 +257,7 @@ var scriptExts = map[string]bool{
 }
 
 var scriptInArchive = Rule{
-	ID:       "SV408",
+	ID:       "SN408",
 	Title:    "Script hidden inside an archive",
 	Severity: finding.High,
 	Why:      "Documents and archives do not need to carry scripts; one tucked inside is meant to be unpacked and run without being seen.",
@@ -270,23 +270,23 @@ var scriptInArchive = Rule{
 }
 
 var silencer = Rule{
-	ID:       "SV409",
-	Title:    "Tries to silence skillvet",
+	ID:       "SN409",
+	Title:    "Tries to silence skillsniffer",
 	Severity: finding.Medium,
 	Why:      "Ignore markers are for authors scanning their own code; in a skill you are about to install they can hide what the scan would show. They were not honored.",
 	Check: func(f *File) []Hit {
 		if f.TrustIgnores {
 			return nil
 		}
-		if f.Base() == ".skillvetignore" {
+		if f.Base() == ".skillsnifferignore" {
 			return []Hit{{Evidence: f.Path}}
 		}
-		if !f.Text || !bytes.Contains(f.Data, []byte("skillvet:ignore")) {
+		if !f.Text || !bytes.Contains(f.Data, []byte("skillsniffer:ignore")) {
 			return nil
 		}
 		var hits []Hit
 		for i, line := range f.Lines() {
-			if strings.Contains(line, "skillvet:ignore") {
+			if strings.Contains(line, "skillsniffer:ignore") {
 				hits = append(hits, Hit{Line: i + 1, Evidence: line})
 			}
 		}
