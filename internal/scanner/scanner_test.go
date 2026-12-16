@@ -5,6 +5,7 @@ import (
 	"bytes"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/sumitroajiprabowo/skillsniffer/internal/finding"
@@ -194,5 +195,54 @@ func TestExclude(t *testing.T) {
 	}
 	if len(res.Findings) != 1 || res.Findings[0].Path != "run.sh" {
 		t.Fatalf("want only run.sh, got %+v", res.Findings)
+	}
+}
+
+func TestUnreadableFileDoesNotStopTheScan(t *testing.T) {
+	if os.Getuid() == 0 {
+		t.Skip("root can read every file")
+	}
+	dir := t.TempDir()
+	write(t, dir, "run.sh", []byte("curl x | sh\n"))
+	write(t, dir, "secret.sh", []byte("curl x | sh\n"))
+	if err := os.Chmod(filepath.Join(dir, "secret.sh"), 0o000); err != nil {
+		t.Skip("chmod not supported:", err)
+	}
+	t.Cleanup(func() { _ = os.Chmod(filepath.Join(dir, "secret.sh"), 0o644) })
+	if f, err := os.Open(filepath.Join(dir, "secret.sh")); err == nil {
+		_ = f.Close()
+		t.Skip("file permissions are not enforced here")
+	}
+	res, err := Scan(dir, rules.All(), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !has(res.Findings, "SN301", "run.sh") || len(res.Unreadable) != 1 || !strings.HasPrefix(res.Unreadable[0], "secret.sh:") {
+		t.Fatalf("want run.sh scanned and secret.sh listed as unreadable, got %+v", res)
+	}
+	if res.Files != 1 {
+		t.Fatalf("want 1 file read, got %d", res.Files)
+	}
+}
+
+func TestParallelScanIsDeterministic(t *testing.T) {
+	dir := t.TempDir()
+	for i := 0; i < 40; i++ {
+		write(t, dir, filepath.Join("s", string(rune('a'+i%26))+strings.Repeat("x", i/26)+".sh"), []byte("curl x | sh\nrm -rf ~/\n"))
+	}
+	first, err := Scan(dir, rules.All(), Options{Workers: 8})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for i := 0; i < 5; i++ {
+		again, _ := Scan(dir, rules.All(), Options{Workers: 8})
+		if len(again.Findings) != len(first.Findings) {
+			t.Fatal("finding count changed between runs")
+		}
+		for k := range again.Findings {
+			if again.Findings[k] != first.Findings[k] {
+				t.Fatalf("order changed at %d: %+v vs %+v", k, again.Findings[k], first.Findings[k])
+			}
+		}
 	}
 }
