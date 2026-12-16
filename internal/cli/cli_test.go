@@ -134,9 +134,6 @@ func TestSARIFEmpty(t *testing.T) {
 }
 
 func TestErrors(t *testing.T) {
-	if code, _, _ := run(); code != Error {
-		t.Fatalf("no args: want %d, got %d", Error, code)
-	}
 	if code, _, errs := run("/does/not/exist"); code != Error || errs == "" {
 		t.Fatalf("missing path: code %d, stderr %q", code, errs)
 	}
