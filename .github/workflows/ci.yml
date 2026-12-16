@@ -56,6 +56,18 @@ jobs:
       - run: go install golang.org/x/vuln/cmd/govulncheck@latest
       - run: govulncheck ./...
 
+  # A short fuzzing run on every change; the inputs come from untrusted repos.
+  fuzz:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-go@v6
+        with:
+          go-version: stable
+      - run: go test -run='^$' -fuzz='^FuzzRun$' -fuzztime=30s ./internal/rules
+      - run: go test -run='^$' -fuzz='^FuzzExpand$' -fuzztime=30s ./internal/scanner
+      - run: go test -run='^$' -fuzz='^FuzzExtract$' -fuzztime=30s ./internal/fetch
+
   # skillsniffer scans itself. Its own rule sources are excluded in .skillsnifferignore.
   dogfood:
     runs-on: ubuntu-latest
