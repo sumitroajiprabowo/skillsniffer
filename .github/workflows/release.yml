@@ -60,7 +60,15 @@ jobs:
           registry-url: https://registry.npmjs.org
       - name: Build the npm packages
         run: node npm/build.mjs "${GITHUB_REF_NAME#v}" dist npm/out
+      # Publishing needs either the NPM_TOKEN secret or, once the packages
+      # exist, npm trusted publishing for this workflow with the repository
+      # variable NPM_TRUSTED_PUBLISHING set to true. Without either, the
+      # release still succeeds and npm is skipped.
       - name: Publish
+        if: env.NODE_AUTH_TOKEN != '' || vars.NPM_TRUSTED_PUBLISHING == 'true'
         env:
           NPM_PUBLISH_FLAGS: --provenance
         run: npm/publish.sh npm/out
+      - name: Explain a skipped publish
+        if: env.NODE_AUTH_TOKEN == '' && vars.NPM_TRUSTED_PUBLISHING != 'true'
+        run: echo "::notice::npm publish skipped; set the NPM_TOKEN secret or enable trusted publishing."
