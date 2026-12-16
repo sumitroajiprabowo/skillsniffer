@@ -26,6 +26,8 @@ var normalDotfiles = map[string]bool{
 	// and skill folders.
 	".in_use": true, ".orphaned_at": true, ".last_inuse_sweep": true, ".last-complete-round": true,
 	".system": true, ".plugin": true, ".gitallowed": true,
+	// Finder metadata, often committed by accident; its content is still checked.
+	".DS_Store": true,
 }
 
 // agentDirs are hidden folders that agents and editors use for plugins and settings.
