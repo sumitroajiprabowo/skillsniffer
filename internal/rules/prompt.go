@@ -74,7 +74,7 @@ var invisibleUnicode = Rule{
 					continue
 				}
 				if r == 0x200D && emojiLike(p) {
-					continue // the joiner inside an emoji sequence such as 👨‍💻
+					continue // the joiner inside an emoji sequence such as 👨\u200d💻
 				}
 				count++
 				if run++; run > longest {
