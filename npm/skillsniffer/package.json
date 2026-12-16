@@ -10,6 +10,9 @@
     "mcp",
     "plugins",
     "codex",
+    "antigravity",
+    "gemini-cli",
+    "opencode",
     "cursor",
     "prompt-injection",
     "supply-chain"
