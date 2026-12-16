@@ -34,12 +34,22 @@ const binaries = artifacts.filter((a) => a.type === "Binary" && npmOS[a.goos] &&
 
 rmSync(out, { recursive: true, force: true });
 
+// Platforms whose binary goes inside the main package instead of a package
+// of its own (see the launcher for why).
+const bundled = new Set(["win32-x64"]);
+
 const built = [];
+const toBundle = [];
 for (const a of binaries) {
   const os = npmOS[a.goos];
   const cpu = npmCPU[a.goarch];
   const name = `skillsniffer-${os}-${cpu}`;
   const exe = os === "win32" ? "skillsniffer.exe" : "skillsniffer";
+  if (bundled.has(`${os}-${cpu}`)) {
+    toBundle.push({ dir: `${os}-${cpu}`, exe, path: resolve(root, a.path) });
+    built.push(`bundled:${os}-${cpu}`);
+    continue;
+  }
   const dir = join(out, name);
   mkdirSync(join(dir, "bin"), { recursive: true });
   copyFileSync(resolve(root, a.path), join(dir, "bin", exe));
@@ -67,7 +77,10 @@ for (const a of binaries) {
 }
 
 const expected = Object.keys(main.optionalDependencies);
-const missing = expected.filter((n) => !built.includes(n));
+const missing = [
+  ...expected.filter((n) => !built.includes(n)),
+  ...[...bundled].filter((p) => !built.includes(`bundled:${p}`)),
+];
 if (missing.length > 0) {
   console.error(`missing binaries for: ${missing.join(", ")}`);
   process.exit(1);
@@ -77,6 +90,11 @@ const mainDir = join(out, "skillsniffer");
 mkdirSync(join(mainDir, "bin"), { recursive: true });
 copyFileSync(join(here, "skillsniffer", "bin", "skillsniffer.js"), join(mainDir, "bin", "skillsniffer.js"));
 chmodSync(join(mainDir, "bin", "skillsniffer.js"), 0o755);
+for (const b of toBundle) {
+  mkdirSync(join(mainDir, "bin", b.dir), { recursive: true });
+  copyFileSync(b.path, join(mainDir, "bin", b.dir, b.exe));
+  chmodSync(join(mainDir, "bin", b.dir, b.exe), 0o755);
+}
 copyFileSync(join(root, "LICENSE"), join(mainDir, "LICENSE"));
 copyFileSync(join(root, "README.md"), join(mainDir, "README.md"));
 writeJSON(join(mainDir, "package.json"), {
@@ -85,7 +103,7 @@ writeJSON(join(mainDir, "package.json"), {
   optionalDependencies: Object.fromEntries(expected.map((n) => [n, version])),
 });
 
-console.log(`built ${built.length + 1} packages for ${version} in ${out}`);
+console.log(`built ${built.length - toBundle.length + 1} packages for ${version} in ${out}`);
 
 function writeJSON(path, value) {
   writeFileSync(path, JSON.stringify(value, null, 2) + "\n");
