@@ -198,7 +198,7 @@ func TestTrustIgnoresAndExclude(t *testing.T) {
 func TestRulesDocIsCurrent(t *testing.T) {
 	want := RulesMarkdown()
 	got, err := os.ReadFile("../../docs/rules.md")
-	if err != nil || string(got) != want {
+	if err != nil || strings.ReplaceAll(string(got), "\r\n", "\n") != want {
 		t.Fatal("docs/rules.md is out of date; run: go run . rules --markdown > docs/rules.md")
 	}
 }

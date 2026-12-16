@@ -68,7 +68,8 @@ func TestScanSingleFile(t *testing.T) {
 func TestEscapingSymlink(t *testing.T) {
 	dir := t.TempDir()
 	write(t, dir, "SKILL.md", []byte("ok\n"))
-	if err := os.Symlink(filepath.Join(os.Getenv("HOME"), ".ssh", "id_rsa"), filepath.Join(dir, "key.txt")); err != nil {
+	outside := filepath.Join(t.TempDir(), ".ssh", "id_rsa") // another temp folder, outside the skill
+	if err := os.Symlink(outside, filepath.Join(dir, "key.txt")); err != nil {
 		t.Skip("symlinks not supported:", err)
 	}
 	if err := os.Symlink("SKILL.md", filepath.Join(dir, "inside.md")); err != nil {

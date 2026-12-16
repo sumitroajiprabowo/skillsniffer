@@ -28,6 +28,7 @@ jobs:
           go-version: stable
       - run: go vet ./...
       - run: go test -race -coverprofile=coverage.out ./...
+        shell: bash
       - name: Rules doc is current
         if: runner.os == 'Linux'
         run: |
