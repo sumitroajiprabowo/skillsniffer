@@ -22,6 +22,10 @@ var normalDotfiles = map[string]bool{
 	".claude": true, ".claude-plugin": true, ".mcp.json": true, ".cursor": true, ".codex": true,
 	".gemini": true, ".agents": true, ".skillsnifferignore": true, ".gitleaks.toml": true,
 	".gitleaksignore": true, ".changeset": true, ".husky": true, ".cargo": true,
+	// Bookkeeping that Claude Code and Codex write into their own plugin
+	// and skill folders.
+	".in_use": true, ".orphaned_at": true, ".last_inuse_sweep": true, ".last-complete-round": true,
+	".system": true, ".plugin": true, ".gitallowed": true,
 }
 
 // agentDirs are hidden folders that agents and editors use for plugins and settings.
@@ -42,8 +46,14 @@ func normalDotfile(name string) bool {
 	if configExts[strings.ToLower(path.Ext(name))] || strings.HasSuffix(name, "rc") {
 		return true
 	}
-	for _, p := range []string{".eslintrc.", ".prettierrc.", ".markdownlint", ".stylelintrc"} {
+	for _, p := range []string{".eslintrc.", ".prettierrc.", ".markdownlint", ".stylelintrc", ".bucket-", ".vercel"} {
 		if strings.HasPrefix(name, p) {
+			return true
+		}
+	}
+	// Templates such as .env.example or .shopify-env.sample hold no code.
+	for _, s := range []string{".example", ".sample", ".template", ".dist"} {
+		if strings.HasSuffix(name, s) {
 			return true
 		}
 	}
@@ -59,13 +69,34 @@ var hiddenFile = Rule{
 		if f.InArchive {
 			return nil // archives such as docx are full of dotfiles by design
 		}
-		for _, part := range strings.Split(f.Path, "/") {
-			if strings.HasPrefix(part, ".") && part != "." && part != ".." && !normalDotfile(part) {
-				return []Hit{{Evidence: part}}
+		// A hidden file is always reported. A hidden folder is reported only
+		// when it holds something that can run: tools keep plain settings in
+		// folders such as .semgrep, but a payload has to be code. Every file
+		// in the folder yields the same finding, and the scanner lists it once.
+		parts := strings.Split(f.Path, "/")
+		for i, part := range parts {
+			if !strings.HasPrefix(part, ".") || part == "." || part == ".." || normalDotfile(part) {
+				continue
+			}
+			if i == len(parts)-1 {
+				return []Hit{{Evidence: f.Path}}
+			}
+			if runnable(f) {
+				p := strings.Join(parts[:i+1], "/")
+				return []Hit{{Evidence: p, Path: p, Note: "The folder holds code or binaries."}}
 			}
 		}
 		return nil
 	},
+}
+
+// runnable reports whether a file is code or a binary rather than text
+// or media: something that can execute, directly or through an interpreter.
+func runnable(f *File) bool {
+	if scripts(f) || shell(f) || compiledExts[f.Ext()] || bytes.HasPrefix(f.Data, []byte("#!")) {
+		return true
+	}
+	return !f.Text && len(f.Data) > 0 && !mediaExts[f.Ext()]
 }
 
 var compiledExts = map[string]bool{
@@ -179,6 +210,9 @@ var padding = Rule{
 					Note: fmt.Sprintf("%d blank lines come before this line.", blank)})
 			}
 			blank = 0
+			if markdown(f) && tableRow(trimmed) {
+				continue // tables pad their cells to line up the columns
+			}
 			lead := len(line) - len(strings.TrimLeft(line, " \t"))
 			inner := strings.Index(line, strings.Repeat(" ", paddingSpaces))
 			if lead >= paddingSpaces || (inner > 0 && strings.TrimSpace(line[inner:]) != "") {
