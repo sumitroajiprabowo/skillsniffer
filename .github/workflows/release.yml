@@ -1,15 +1,21 @@
 name: release
 
+# Runs when a version tag such as v1.2.3 is pushed. GoReleaser builds the
+# binaries and the GitHub release (and, once HOMEBREW_TAP_TOKEN is set, the
+# Homebrew formula); the npm job then publishes the same binaries to npm.
+
 on:
   push:
     tags: ["v*.*.*"]
 
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   goreleaser:
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/checkout@v6
         with:
@@ -23,3 +29,38 @@ jobs:
           args: release --clean
         env:
           GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          HOMEBREW_TAP_TOKEN: ${{ secrets.HOMEBREW_TAP_TOKEN }}
+      # The npm job needs the binaries and GoReleaser's list of them.
+      - uses: actions/upload-artifact@v5
+        with:
+          name: dist
+          path: |
+            dist/artifacts.json
+            dist/*/skillsniffer
+            dist/*/skillsniffer.exe
+          retention-days: 1
+
+  npm:
+    needs: goreleaser
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # npm provenance and trusted publishing
+    env:
+      NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/download-artifact@v6
+        with:
+          name: dist
+          path: dist
+      - uses: actions/setup-node@v6
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - name: Build the npm packages
+        run: node npm/build.mjs "${GITHUB_REF_NAME#v}" dist npm/out
+      - name: Publish
+        env:
+          NPM_PUBLISH_FLAGS: --provenance
+        run: npm/publish.sh npm/out
