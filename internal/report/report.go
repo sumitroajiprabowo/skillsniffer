@@ -37,6 +37,9 @@ func Text(w io.Writer, results []scanner.Result, color bool) {
 			if r.HiddenInTests > 0 {
 				fmt.Fprintln(w, paint("2", fmt.Sprintf("\n  %d finding(s) in test files not shown; add --include-tests to see them.", r.HiddenInTests)))
 			}
+			if n := len(r.SkippedDeps); n > 0 {
+				fmt.Fprintln(w, paint("2", fmt.Sprintf("\n  %d dependency folder(s) not scanned, such as %s; add --include-deps to scan them.", n, r.SkippedDeps[0])))
+			}
 			if len(r.Unreadable) > 0 {
 				fmt.Fprintln(w, paint("33", fmt.Sprintf("\n  %d file(s) could not be read and were not checked:", len(r.Unreadable))))
 				for _, u := range r.Unreadable {
