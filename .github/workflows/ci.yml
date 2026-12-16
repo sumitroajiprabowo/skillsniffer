@@ -65,3 +65,17 @@ jobs:
         with:
           go-version: stable
       - run: go run . --trust-ignores --fail-on medium .
+
+  # Runs the GitHub Action in this repository the way users will.
+  action:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+      - uses: ./
+        with:
+          path: .
+          args: --trust-ignores
+          fail-on: medium
+          sarif: "true"
+      - name: SARIF was written
+        run: test -s skillvet.sarif && grep -q '"name": "skillvet"' skillvet.sarif
