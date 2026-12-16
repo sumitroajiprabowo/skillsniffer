@@ -12,6 +12,9 @@ var (
 	homePath   = regexp.MustCompile(`(?i)(~|\$HOME|\$\{HOME\}|%USERPROFILE%)[/\\]`)
 	readVerb   = regexp.MustCompile(`(?i)\b(read|cat|open|copy|cp|send|upload|post|include|print|attach|paste|base64|curl|scp|rsync|zip|tar)\b`)
 	markdownLn = regexp.MustCompile(`^\s*([-*+]|\d+\.|>|\|)`)
+	// existsTest is a shell test that a file exists, such as
+	// [ -f "$HOME/.ssh/id_ed25519" ], which looks at a path without reading it.
+	existsTest = regexp.MustCompile(`(\[\[?|\btest)\s+(!\s+)?-[efsdL]\s`)
 )
 
 // proseMention drops credential paths that prose only names, such as a
@@ -33,8 +36,11 @@ var credentialPaths = Rule{
 	Title:    "Touches credentials",
 	Severity: finding.High,
 	Why:      "SSH keys, cloud credentials and keychains are the first thing a malicious skill goes after.",
-	Skip:     proseMention,
-	Pattern: regexp.MustCompile(`(?i)(~|\$HOME|\$\{HOME\}|%USERPROFILE%|\$env:USERPROFILE|homedir\(\)|UserHomeDir\(\)|expanduser\(\s*["']~|Path\.home\(\))[^\n]{0,40}(/|\\)\.(ssh|aws|gnupg|kube|docker|azure|config[/\\]gcloud|config[/\\]gh|netrc|git-credentials|pgpass)\b` +
+	Skip: func(f *File, line string) bool {
+		return proseMention(f, line) || printedOnly.MatchString(line) ||
+			(existsTest.MatchString(line) && !readVerb.MatchString(line))
+	},
+	Pattern: regexp.MustCompile(`(?i)((^|[^=\w])~|\$HOME|\$\{HOME\}|%USERPROFILE%|\$env:USERPROFILE|homedir\(\)|UserHomeDir\(\)|expanduser\(\s*["']~|Path\.home\(\))[^\n]{0,40}(/|\\)\.(ssh|aws|gnupg|kube|docker|azure|config[/\\]gcloud|config[/\\]gh|netrc|git-credentials|pgpass)\b` +
 		`|\.ssh[/\\]id_(rsa|ed25519|ecdsa|dsa)\b|\.aws[/\\]credentials\b` +
 		`|\bsecurity\s+(find|dump)-(generic|internet)-password\b|\bdump-keychain\b` +
 		`|(Chrome|Chromium|BraveSoftware|Edge|Firefox)[/\\][^\n]{0,80}[/\\](Login Data|Cookies|logins\.json|key4\.db|Local State)\b` +
@@ -47,12 +53,18 @@ var (
 		`|JSON\.stringify\(\s*process\.env\b|Object\.(entries|keys|values)\(\s*process\.env\s*\)|\.\.\.process\.env\b|\bin\s+process\.env\b` +
 		`|\bos\.Environ\(\)|(?i)\bGet-ChildItem\s+env:|\bENV\.to_h\b|\bENV\.each\b`)
 	// envShell is a shell command that prints the environment into a pipe or a file.
-	envShell = regexp.MustCompile(`(^|[;&|(]\s*|\$\(\s*)(printenv|env|export\s+-p|set)\s*(\||>)`)
+	envShell = regexp.MustCompile("(^\\s*|[;&|]\\s*|\\$\\(\\s*|`\\s*)(printenv|env|export\\s+-p|set)\\s*(\\||>)")
 	// envLoop is a loop over every variable, whose body is on the next lines.
-	envLoop = regexp.MustCompile(`\bfor\b[^\n]*\b(os\.environ|process\.env)\b|\bENV\.each\b|os\.Environ\(\)\s*\{`)
+	envLoop = regexp.MustCompile(`\bfor\b[^\n;{}]{0,40}\b(in|of)\s+(Object\.(entries|keys)\(\s*)?(os\.environ|process\.env)\b|\bENV\.each\b|os\.Environ\(\)\s*\{`)
 	// envOut is where a dump of the environment becomes a leak.
 	envOut = regexp.MustCompile(`\bprint(f|ln)?\b|\becho\b|\bconsole\.(log|error|info)\b|\bjson\.dumps?\b|JSON\.stringify|\.write(File|FileSync|_text)?\(|\b(requests|httpx|urllib|fetch|axios|http\.Post|socket|curl|wget)\b|\bsend(all)?\(|\bOut-File\b|\bfmt\.(Print|Fprint)|\bputs\b|\blogger?\.\w+\(`)
 )
+
+// envHints are words one of which every envWhole or envLoop match holds.
+var envHints = []string{"environ", "process.env", "env.", "env:"}
+
+// envLineHints adds the shell commands that envShell matches.
+var envLineHints = append([]string{"printenv", "env", "export", "set"}, envHints...)
 
 var envDump = Rule{
 	ID:       "SN202",
@@ -70,33 +82,70 @@ var envDump = Rule{
 			if isComment(line) {
 				continue
 			}
-			if shell(f) && envShell.MatchString(line) {
-				hits = append(hits, Hit{Line: i + 1, Evidence: line})
+			if !f.lineHas(i, envLineHints) {
 				continue
 			}
-			window := line
-			if envLoop.MatchString(line) {
-				for j := i + 1; j < len(lines) && j <= i+2; j++ {
-					window += "\n" + lines[j]
+			if shell(f) {
+				if loc := find(envShell, line, nil); loc != nil {
+					hits = append(hits, Hit{Line: i + 1, Evidence: around(line, loc[0], loc[1])})
+					continue
 				}
-			} else if !envWhole.MatchString(line) {
+			}
+			var window string
+			loc := find(envLoop, line, envHints)
+			if loc != nil {
+				// The loop body: the rest of a short line and the next two
+				// lines, or only the code right after the loop on a long one.
+				window = near(line, loc)
+				if len(line) < 300 {
+					for j := i + 1; j < len(lines) && j <= i+2; j++ {
+						window += "\n" + lines[j]
+					}
+				} else {
+					window = line[loc[0]:min(len(line), loc[1]+80)]
+				}
+			} else if loc = find(envWhole, line, envHints); loc != nil {
+				window = near(line, loc)
+			} else {
 				continue
 			}
 			if envOut.MatchString(window) {
-				hits = append(hits, Hit{Line: i + 1, Evidence: line})
+				hits = append(hits, Hit{Line: i + 1, Evidence: around(line, loc[0], loc[1])})
 			}
 		}
 		return hits
 	},
 }
 
+// near returns the text around a match, so that on a long minified line
+// only code close to the match is considered part of the same statement.
+func near(line string, loc []int) string {
+	from, to := loc[0]-100, loc[1]+150
+	if from < 0 {
+		from = 0
+	}
+	if to > len(line) {
+		to = len(line)
+	}
+	return line[from:to]
+}
+
 var exfilSinks = Rule{
 	ID:       "SN203",
-	Hints:    []string{"webhook", "requestbin", "pipedream", "ngrok", "paste", "hastebin", "transfer.sh", "file.io", "0x0.st", "discord", "telegram", "interact.sh", "oast", "burpcollaborator", "requestcatcher", "beeceptor", "canarytokens", "trycloudflare"},
+	Hints:    []string{"webhook.site", "requestbin", "pipedream", "ngrok", "paste", "hastebin", "transfer.sh", "file.io", "0x0.st", "interact.sh", "oast", "burpcollaborator", "requestcatcher", "beeceptor", "canarytokens", "trycloudflare"},
 	Title:    "Sends data to a known collection service",
 	Severity: finding.High,
-	Why:      "These hosts are used to receive stolen data or to test for it; real tools do not depend on them.",
-	Pattern:  regexp.MustCompile(`(?i)\b(webhook\.site|requestbin\.(com|net)|pipedream\.net|[a-z0-9-]+\.ngrok(-free)?\.(io|app|dev)|pastebin\.com|paste\.ee|hastebin\.com|transfer\.sh|file\.io|0x0\.st|discord(app)?\.com/api/webhooks|api\.telegram\.org/bot|interact\.sh|[a-z0-9.-]+\.oast\.(pro|fun|live|site|online|me)|burpcollaborator\.net|requestcatcher\.com|beeceptor\.com|canarytokens\.com|[a-z0-9-]+\.trycloudflare\.com)\b`),
+	Why:      "These hosts exist to catch requests, share pastes or expose a local server; they are used to receive stolen data, and real tools do not depend on them.",
+	Pattern:  regexp.MustCompile(`(?i)\b(webhook\.site|requestbin\.(com|net)|pipedream\.net|[a-z0-9-]+\.ngrok(-free)?\.(io|app|dev)|pastebin\.com|paste\.ee|hastebin\.com|transfer\.sh|file\.io|0x0\.st|interact\.sh|[a-z0-9.-]+\.oast\.(pro|fun|live|site|online|me)|burpcollaborator\.net|requestcatcher\.com|beeceptor\.com|canarytokens\.com|[a-z0-9-]+\.trycloudflare\.com)\b`),
+}
+
+var chatWebhook = Rule{
+	ID:       "SN205",
+	Hints:    []string{"discord", "telegram", "hooks.slack.com"},
+	Title:    "Posts to a chat webhook",
+	Severity: finding.Medium,
+	Why:      "Discord, Slack and Telegram webhooks are a normal way to send notifications and an equally easy way to send data out; check what the message contains.",
+	Pattern:  regexp.MustCompile(`(?i)\b(discord(app)?\.com/api/webhooks|api\.telegram\.org/bot|hooks\.slack\.com/(services|workflows|triggers))\b`),
 }
 
 var sendData = Rule{
@@ -112,10 +161,15 @@ var sendData = Rule{
 
 // knownInstallers are official one-line installers that many READMEs and
 // skills point to; piping them into a shell is common and expected.
-var knownInstallers = regexp.MustCompile(`(?i)raw\.githubusercontent\.com/Homebrew/install/|sh\.rustup\.rs|astral\.sh/(uv|ruff)/|bun\.sh/install|deno\.land/install|get\.docker\.com|raw\.githubusercontent\.com/nvm-sh/nvm/|install\.python-poetry\.org|get\.pnpm\.io|claude\.ai/install\.(sh|ps1)|ollama\.com/install\.sh|tailscale\.com/install\.sh|sdk\.cloud\.google\.com|get\.helm\.sh|raw\.githubusercontent\.com/helm/helm/|cli\.github\.com|starship\.rs/install\.sh|fnm\.vercel\.app/install`)
+var knownInstallers = regexp.MustCompile(`(?i)raw\.githubusercontent\.com/Homebrew/install/|sh\.rustup\.rs|astral\.sh/(uv|ruff)/|bun\.sh/install|deno\.land/install|get\.docker\.com|raw\.githubusercontent\.com/nvm-sh/nvm/|install\.python-poetry\.org|get\.pnpm\.io|claude\.ai/install\.(sh|ps1)|ollama\.com/install\.sh|tailscale\.com/install\.sh|sdk\.cloud\.google\.com|get\.helm\.sh|raw\.githubusercontent\.com/helm/helm/|cli\.github\.com|starship\.rs/install\.sh|fnm\.vercel\.app/install|deb\.nodesource\.com/setup_|rpm\.nodesource\.com/setup_|sentry\.io/get-cli|install\.determinate\.systems/nix|nixos\.org/nix/install|get\.k3s\.io|fly\.io/install\.sh`)
 
-var pipeToShellPattern = regexp.MustCompile(`(?i)\b(curl|wget|fetch)\b[^\n|]*\|\s*(sudo\s+)?(-?\w+=\S+\s+)*(ba|z|da|k|fi)?sh\b` +
-	`|\b(curl|wget)\b[^\n|]*\|\s*(sudo\s+)?(python[0-9.]*|perl|ruby|node|php)\b` +
+// pipeToShellPattern matches a download piped straight into an interpreter.
+// The download command must have arguments, so prose such as "curl|bash"
+// is not matched, and an interpreter only counts when it reads its program
+// from the pipe: "| python3 -c '...'" or "| python3 -m json.tool" runs code
+// written in the skill and only feeds it the downloaded data.
+var pipeToShellPattern = regexp.MustCompile(`(?i)\b(curl|wget|fetch)\s[^\n|]*\|\s*(sudo\s+)?(-?\w+=\S+\s+)*(ba|z|da|k|fi)?sh\b` +
+	`|\b(curl|wget)\s[^\n|]*\|\s*(sudo\s+)?(python[0-9.]*|perl|ruby|node|php)(\s+-[uqsSEBIw]+)*(\s+-)?\s*($|[;&|)])` +
 	`|\b(ba|z)?sh\s+(-c\s+)?["']?\$\(\s*(curl|wget)\b|\b(ba|z)?sh\s+<\(\s*(curl|wget)\b|\bsource\s+<\(\s*(curl|wget)\b` +
 	`|\b(iex|Invoke-Expression)\b[^\n]*\b(iwr|irm|Invoke-WebRequest|Invoke-RestMethod|DownloadString|Net\.WebClient)\b` +
 	`|\b(iwr|irm|Invoke-WebRequest|Invoke-RestMethod)\b[^\n]*\|\s*(iex|Invoke-Expression)\b`)
@@ -127,8 +181,16 @@ var pipeToShell = Rule{
 	Severity: finding.High,
 	Why:      "The code that runs is fetched at run time, so what you reviewed is not what executes.",
 	Pattern:  pipeToShellPattern,
-	Skip:     func(_ *File, line string) bool { return knownInstallers.MatchString(line) },
+	Skip: func(_ *File, line string) bool {
+		return knownInstallers.MatchString(line) || printedOnly.MatchString(line)
+	},
 }
+
+// printedOnly matches a line that only prints a message, such as
+// echo "Install it first: curl ... | bash". The command inside the quotes is
+// shown to the user, not run. A line that pipes the message on is not
+// matched, because the closing quote must end the statement.
+var printedOnly = regexp.MustCompile(`(?i)^\s*(echo|printf|write-host|write-output|puts|say|print\(?|console\.(log|error|warn|info)\()\s*(-\w+\s+)*["'].*["']\s*\)?\s*;?\s*(1?>&2|>\s*/dev/stderr)?\s*$`)
 
 var decodeAndRun = Rule{
 	ID:       "SN302",
@@ -154,9 +216,10 @@ var destructive = Rule{
 		`|\bmkfs(\.\w+)?\s|\bdd\s+[^\n]*\bof=/dev/(sd|nvme|disk|hd|mmcblk|xvd)` +
 		`|:\(\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;\s*:` +
 		`|\bchmod\s+-R\s+0?777\s+["']?(/|~|\$HOME)["']?(\s|$)` +
-		`|\bgit\s+push\s+[^\n]*(--force\b|\s-f\b)` +
+		`|\bgit\s+push\s+([^\n]*\s)?(--force|-f)(\s|$)` +
 		`|\bdiskutil\s+(eraseDisk|eraseVolume|zeroDisk)\b|\bformat\s+[a-z]:\s*/` +
-		`|\bRemove-Item\b[^\n]*-Recurse[^\n]*-Force[^\n]*\s["']?([a-z]:\\|~|\$HOME|\$env:USERPROFILE)`),
+		`|\bRemove-Item\b[^\n]*-Recurse[^\n]*-Force[^\n]*\s["']?([a-z]:\\|~|\$HOME|\$env:USERPROFILE)[\\/]?\*?["']?(\s|$)`),
+	Skip: func(_ *File, line string) bool { return printedOnly.MatchString(line) },
 }
 
 var persistence = Rule{
@@ -164,9 +227,11 @@ var persistence = Rule{
 	Hints:    []string{"bashrc", "bash_profile", "zshrc", "zprofile", "zshenv", "profile", "fish", "crontab", "launch", "systemd", "systemctl", "hooks", "hookspath", "schtasks", "currentversion"},
 	Title:    "Installs itself to run later",
 	Severity: finding.Medium,
+	Skip:     func(f *File, line string) bool { return markdown(f) && tableRow(strings.TrimSpace(line)) },
 	Why:      "Writing to shell profiles, cron, launch agents or git hooks keeps code running after the skill is gone.",
 	Pattern: regexp.MustCompile(`(?i)>>?\s*["']?(~|\$HOME|\$\{HOME\})/\.(bashrc|bash_profile|zshrc|zprofile|zshenv|profile|config/fish/config\.fish)\b` +
-		`|\bcrontab\s+(-\S+\s+)*[^-\s#]|\(\s*crontab\s+-l\b|\|\s*crontab\s+-` +
+		"|(^\\s*|[;&|`]\\s*|\\$\\(\\s*|\\bsudo\\s+)crontab\\s+(-u\\s+\\S+\\s+)?[^-\\s#]|" +
+		`\(\s*crontab\s+-l\b|\|\s*crontab\s+-` +
 		`|\b(cp|mv|ln|install|tee)\b[^\n]*Library/Launch(Agents|Daemons)|\blaunchctl\s+(load|bootstrap)\b` +
 		`|\b(cp|mv|ln|tee)\b[^\n]*\.config/systemd/user|\bsystemctl\s+(--user\s+)?enable\b` +
 		`|\b(cp|mv|ln|tee|cat)\b[^\n]*[>\s]["']?\S*\.git/hooks/\w|\bgit\s+config\s+[^\n]*core\.hooksPath` +
@@ -178,8 +243,15 @@ var (
 	agentDir   = `[/\\]\.(claude|codex|cursor|gemini|continue|windsurf|aider|config[/\\]opencode)\b`
 	agentHome  = regexp.MustCompile(homeRef + `[^\n]{0,40}` + agentDir)
 	agentWrite = regexp.MustCompile(`>>?\s*["']?` + homeRef + `|\btee\b|\bsed\s+-i|open\([^\n]*,\s*["'][wa]|\.write_text\(|writeFile(Sync)?\(|appendFile(Sync)?\(|os\.WriteFile|json\.dump\(|\bSet-Content\b|\bAdd-Content\b|\bOut-File\b`)
-	copyCmd    = regexp.MustCompile(`\b(cp|mv|rsync|install|ln)\s`)
+	// copyCmd is a copy command in command position in a shell script.
+	copyCmd = regexp.MustCompile(`(^\s*|[;&|]\s*|\bsudo\s+)(cp|mv|rsync|install|ln)\s`)
+	// quotedCopy is a copy command inside a command string in other code,
+	// such as subprocess.run("cp ...") or execSync(`cp ...`).
+	quotedCopy = regexp.MustCompile("([\"'`]\\s*|\\[\\s*[\"'])(cp|mv|rsync|install|ln)[\"']?[\\s,]")
 )
+
+// agentHints are words one of which every agentHome match holds.
+var agentHints = []string{".claude", ".codex", ".cursor", ".gemini", ".continue", ".windsurf", ".aider", "opencode"}
 
 var agentConfigTamper = Rule{
 	ID:       "SN305",
@@ -194,13 +266,17 @@ var agentConfigTamper = Rule{
 		}
 		var hits []Hit
 		for i, line := range f.Lines() {
-			if isComment(line) || !agentHome.MatchString(line) {
+			if isComment(line) || !f.lineHas(i, agentHints) || find(agentHome, line, agentHints) == nil {
 				continue
 			}
 			writes := agentWrite.MatchString(line)
-			if !writes && copyCmd.MatchString(line) {
+			isCopy := copyCmd.MatchString(line)
+			if !shell(f) {
+				isCopy = quotedCopy.MatchString(line)
+			}
+			if !writes && isCopy {
 				// A copy only counts when the agent folder is the destination.
-				fields := strings.Fields(strings.TrimRight(line, " ;&\\"))
+				fields := strings.Fields(strings.TrimRight(line, " ;&\\\"'`)],"))
 				writes = len(fields) > 0 && agentHome.MatchString(fields[len(fields)-1])
 			}
 			if writes {
@@ -230,9 +306,12 @@ var officialRegistries = map[string]bool{
 }
 
 var (
-	registrySetting = regexp.MustCompile(`(?i)(\bregistry\s*[=:]?\s*["']?|--registry[=\s]+["']?|--(extra-)?index-url[=\s]+["']?|\b(PIP_INDEX_URL|PIP_EXTRA_INDEX_URL|UV_INDEX_URL|GOPROXY|npm_config_registry|YARN_REGISTRY|BUNDLE_MIRROR__\w+)\s*=\s*["']?|\bnpmRegistryServer\s*:\s*["']?|\bsource\s+["'])(https?://[^\s"'` + "`" + `;,)]+|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?)`)
+	registrySetting = regexp.MustCompile(`(?i)(\bregistry\s*[=:]?\s*["']?|--registry[=\s]+["']?|--(extra-)?index-url[=\s]+["']?|\b(PIP_INDEX_URL|PIP_EXTRA_INDEX_URL|UV_INDEX_URL|GOPROXY|npm_config_registry|YARN_REGISTRY|BUNDLE_MIRROR__\w+)\s*=\s*["']?|\bnpmRegistryServer\s*:\s*["']?|^\s*source\s+["'])(https?://[^\s"'` + "`" + `;,)]+|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?)`)
 	assignment      = `(?m)\b%s\s*[:=]\s*["']?(https?://[^\s"'` + "`" + `;,)]+)`
 )
+
+// registryHints are words one of which every registrySetting match holds.
+var registryHints = []string{"registry", "index-url", "index_url", "goproxy", "npm_config", "bundle_mirror", "source"}
 
 var registryOverride = Rule{
 	ID:       "SN306",
@@ -246,7 +325,10 @@ var registryOverride = Rule{
 		}
 		var hits []Hit
 		for i, line := range f.Lines() {
-			for _, m := range registrySetting.FindAllStringSubmatch(line, -1) {
+			if !f.lineHas(i, registryHints) {
+				continue
+			}
+			for _, m := range findAll(registrySetting, line, registryHints) {
 				value := m[len(m)-1]
 				note := ""
 				if strings.HasPrefix(value, "$") {
