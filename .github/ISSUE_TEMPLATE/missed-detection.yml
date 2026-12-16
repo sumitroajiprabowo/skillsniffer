@@ -1,0 +1,35 @@
+name: Missed detection
+description: A malicious pattern that skillsniffer does not report. For a new, non-public bypass, report privately instead.
+labels: [detection]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        If this is a new way past skillsniffer that is not public yet, please use a
+        [private security advisory](https://github.com/sumitroajiprabowo/skillsniffer/security/advisories/new) instead.
+  - type: textarea
+    id: sample
+    attributes:
+      label: Sample
+      description: The smallest file or snippet that shows the pattern. Remove anything that would cause real harm if run.
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: attack
+    attributes:
+      label: What it does
+      description: What happens when an agent or a person follows or runs it.
+    validations:
+      required: true
+  - type: input
+    id: reference
+    attributes:
+      label: Public reference
+      description: A blog post, advisory or repository where this technique is described, if any.
+  - type: input
+    id: version
+    attributes:
+      label: skillsniffer version
+    validations:
+      required: true
