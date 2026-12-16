@@ -19,11 +19,11 @@
   <img src="assets/demo.gif" width="800" alt="skillsniffer scanning the Trail of Bits malicious skill samples and reporting 12 findings">
 </p>
 
-Skills, plugins, hooks and MCP servers for Claude Code, Codex, Cursor, Gemini CLI and OpenCode run
-with your permissions: your files, your SSH keys, your tokens. Most of them are installed from a
-GitHub link that nobody reviewed. skillsniffer reads every file in one, including the ones people
-skip, such as dotfiles, bytecode and the inside of a `.docx`, and tells you what looks wrong before
-anything runs.
+Skills, plugins, hooks and MCP servers for Claude Code, Codex, Antigravity, Gemini CLI, OpenCode,
+Cursor and other coding agents run with your permissions: your files, your SSH keys, your tokens.
+Most of them are installed from a GitHub link that nobody reviewed. skillsniffer reads every file
+in one, including the ones people skip, such as dotfiles, bytecode and the inside of a `.docx`, and
+tells you what looks wrong before anything runs.
 
 ```sh
 npx skillsniffer                                   # everything your agents have installed
@@ -114,12 +114,24 @@ With no target, skillsniffer scans every agent folder it finds in your home fold
 
 | Agent | Locations |
 |---|---|
-| Claude Code | `~/.claude/{skills,plugins,commands,agents,hooks}`, `~/.claude/settings.json`, `~/.claude.json` |
-| Codex | `~/.codex/{skills,prompts}`, `~/.codex/config.toml` |
-| Cursor | `~/.cursor/{skills,rules}`, `~/.cursor/mcp.json` |
-| Gemini CLI | `~/.gemini/{extensions,commands}`, `~/.gemini/settings.json` |
+| Claude Code | `~/.claude/{skills,plugins,commands,agents,hooks}`, `~/.claude/CLAUDE.md`, `~/.claude/settings.json`, `~/.claude.json` |
+| Claude Desktop | `claude_desktop_config.json` (MCP servers) on macOS, Linux and Windows |
+| Codex | `~/.codex/{skills,plugins,prompts,rules}`, `~/.codex/AGENTS.md`, `~/.codex/config.toml` |
+| Antigravity | `~/.gemini/config/{skills,plugins}`, `~/.gemini/config/mcp_config.json`, and the folders older releases used under `~/.gemini/antigravity*` |
+| Gemini CLI | `~/.gemini/{skills,extensions,commands}`, `~/.gemini/GEMINI.md`, `~/.gemini/settings.json` |
 | OpenCode | `~/.config/opencode` |
-| Shared | `~/.agents/skills` |
+| Cursor | `~/.cursor/{skills,rules}`, `~/.cursor/mcp.json` |
+| Windsurf | `~/.codeium/windsurf/skills`, `~/.codeium/windsurf/mcp_config.json` |
+| GitHub Copilot | `~/.copilot/skills`, `~/.copilot/mcp-config.json`, VS Code's user `mcp.json` |
+| Kiro | `~/.kiro/{skills,steering}`, `~/.kiro/settings/mcp.json` |
+| Qwen Code | `~/.qwen/{skills,commands}`, `~/.qwen/settings.json` |
+| Amp, Goose, Droid | `~/.config/agents/skills`, `~/.config/amp/settings.json`, `~/.config/goose/{skills,config.yaml}`, `~/.factory/{skills,mcp.json}` |
+| Others | the skills folders of Augment, CodeBuddy, Continue, Crush, iFlow, Junie, Kilo Code, OpenClaw, OpenHands, Qoder, Roo Code and Trae |
+| Shared | `~/.agents/skills`, used by Codex, Cline, Warp, Zed and others |
+
+The skills folders follow the global paths the [skills CLI](https://github.com/vercel-labs/skills)
+installs to. A location that is a link, such as a skills folder kept in a dotfiles repository, is
+followed, and two locations that point to the same place are scanned once.
 
 Each location is reported on its own. Deleted skills waiting in `.trash` and the `__pycache__`
 folders Python writes while running a skill are skipped.
