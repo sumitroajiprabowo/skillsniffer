@@ -5,6 +5,9 @@
 // package.json, the one whose "os" and "cpu" match this machine. This script
 // finds that package's binary and runs it with the same arguments, standard
 // streams and exit code. Nothing is downloaded at install or run time.
+//
+// The Windows x64 binary is the exception: it ships inside this package,
+// because npm's spam filter refuses the name skillsniffer-win32-x64.
 "use strict";
 
 const { spawnSync } = require("node:child_process");
@@ -16,12 +19,15 @@ const platforms = {
   "linux arm64": "skillsniffer-linux-arm64",
   "linux x64": "skillsniffer-linux-x64",
   "win32 arm64": "skillsniffer-win32-arm64",
-  "win32 x64": "skillsniffer-win32-x64",
+  "win32 x64": null, // bundled in bin/win32-x64
 };
 
 function binaryPath() {
   const key = `${process.platform} ${process.arch}`;
   const pkg = platforms[key];
+  if (pkg === null) {
+    return path.join(__dirname, key.replace(" ", "-"), "skillsniffer.exe");
+  }
   if (!pkg) {
     fail(
       `skillsniffer has no prebuilt binary for ${key}.\n` +
