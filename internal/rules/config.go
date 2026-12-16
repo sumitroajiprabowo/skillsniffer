@@ -238,6 +238,9 @@ var secretPattern = regexp.MustCompile(`\bAKIA[0-9A-Z]{16}\b` +
 	`|\bsk-ant-(api|admin)\d{2}-[A-Za-z0-9_-]{40,}|\bsk-(proj-|svcacct-)?[A-Za-z0-9_-]{40,}` +
 	`|\bAIza[0-9A-Za-z_-]{35}\b|\b(sk|rk)_live_[0-9a-zA-Z]{24,}\b|\bnpm_[A-Za-z0-9]{36}\b|\bhf_[A-Za-z0-9]{34,}\b`)
 
+// secretHints are lowercase parts one of which every secretPattern match holds.
+var secretHints = []string{"akia", "gh", "glpat-", "xox", "hooks.slack.com", "private key", "sk-", "sk_", "rk_", "aiza", "npm_", "hf_"}
+
 var secrets = Rule{
 	ID:       "SN601",
 	Hints:    []string{"akia", "ghp_", "gho_", "ghu_", "ghs_", "ghr_", "github_pat_", "glpat-", "xox", "hooks.slack.com", "private key", "sk-", "aiza", "_live_", "npm_", "hf_"},
@@ -249,13 +252,49 @@ var secrets = Rule{
 			return nil
 		}
 		var hits []Hit
-		for i, line := range f.Lines() {
-			if loc := secretPattern.FindStringIndex(line); loc != nil {
-				hits = append(hits, Hit{Line: i + 1, Evidence: redact(line[loc[0]:loc[1]])})
+		lines := f.Lines()
+		for i, line := range lines {
+			if !f.lineHas(i, secretHints) {
+				continue
 			}
+			loc := find(secretPattern, line, secretHints)
+			if loc == nil {
+				continue
+			}
+			match := line[loc[0]:loc[1]]
+			if placeholder(match) {
+				continue
+			}
+			if strings.HasPrefix(match, "-----BEGIN") {
+				// Only a header followed by key material is a key; a header
+				// on its own is documentation, such as a list of patterns.
+				next := strings.TrimPrefix(strings.TrimSpace(line[loc[1]:]), `\n`)
+				if next == "" && i+1 < len(lines) {
+					next = strings.TrimSpace(lines[i+1])
+				}
+				if !keyBody.MatchString(next) {
+					continue
+				}
+			}
+			hits = append(hits, Hit{Line: i + 1, Evidence: redact(match)})
 		}
 		return hits
 	},
+}
+
+// keyBody matches the start of base64 key material.
+var keyBody = regexp.MustCompile(`^[A-Za-z0-9+/=]{40,}`)
+
+// placeholder reports values that are obviously examples, such as
+// https://hooks.slack.com/services/TXXX/BXXX/xxx.
+func placeholder(s string) bool {
+	l := strings.ToLower(s)
+	for _, p := range []string{"xxx", "example", "your_", "your-", "placeholder", "dummy", "redacted"} {
+		if strings.Contains(l, p) {
+			return true
+		}
+	}
+	return false
 }
 
 // redact keeps the first and last few characters of a secret.
