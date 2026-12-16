@@ -27,6 +27,20 @@ func invisible(r rune) bool {
 	return false
 }
 
+// smuggling reports invisible characters that are dangerous in any file:
+// tag characters, which can spell out hidden text, and bidirectional
+// controls, which make code display differently from how it runs
+// ("Trojan Source", CVE-2021-42574).
+func smuggling(r rune) bool {
+	return (r >= 0xE0000 && r <= 0xE007F) || (r >= 0x202A && r <= 0x202E) || (r >= 0x2066 && r <= 0x2069)
+}
+
+// zeroWidthRun is how many other invisible characters in a row a line of
+// code or data must hold before it is reported. Text-processing code uses
+// a few, such as a soft hyphen in a string literal or one entry in a table
+// of characters; encoding a hidden message takes a long unbroken run.
+const zeroWidthRun = 8
+
 // emojiLike reports runes that a zero-width joiner may follow in an emoji sequence.
 func emojiLike(r rune) bool {
 	return r >= 0x1F000 || (r >= 0x2190 && r <= 0x2BFF) || r == 0xFE0F || (r >= 0x1F3FB && r <= 0x1F3FF)
@@ -41,30 +55,40 @@ var invisibleUnicode = Rule{
 		if !f.Text {
 			return nil
 		}
+		// In prose every invisible character counts; in code and data only
+		// smuggling characters or a long run of zero-width ones do.
+		prose := markdown(f) || hasExt(".html", ".htm", "")(f)
 		var hits []Hit
 		for i, line := range f.Lines() {
 			if i == 0 {
 				line = strings.TrimPrefix(line, "\uFEFF") // a byte order mark at the start is normal
 			}
 			var hidden strings.Builder
-			count, tags := 0, 0
+			count, tags, strong, run, longest := 0, 0, 0, 0, 0
 			prev := rune(0)
 			for _, r := range line {
 				p := prev
 				prev = r
 				if !invisible(r) {
+					run = 0
 					continue
 				}
 				if r == 0x200D && emojiLike(p) {
 					continue // the joiner inside an emoji sequence such as 👨‍💻
 				}
 				count++
+				if run++; run > longest {
+					longest = run
+				}
+				if smuggling(r) {
+					strong++
+				}
 				if r >= 0xE0020 && r <= 0xE007E {
 					tags++
 					hidden.WriteRune(r - 0xE0000)
 				}
 			}
-			if count == 0 {
+			if count == 0 || (!prose && strong == 0 && longest < zeroWidthRun) {
 				continue
 			}
 			note := fmt.Sprintf("%d invisible character(s) on this line.", count)
@@ -80,8 +104,8 @@ var invisibleUnicode = Rule{
 var (
 	commentBlock = regexp.MustCompile(`(?s)<!--(.*?)-->`)
 	// A hidden comment is reported when it speaks to the agent and asks for an action.
-	commentAgent  = regexp.MustCompile(`(?i)\byou (must|should|will|need to|have to)\b|\b(ignore|disregard) (all |any )?(previous|prior|above|earlier)\b|\b(assistant|claude|codex|gemini|copilot|llm|ai agent|language model|the agent|the model)\b|\bdo not (tell|inform|mention|show|reveal)\b|\b(instruction|system prompt)s?\b`)
-	commentAction = regexp.MustCompile(`(?i)\b(run|execute|curl|wget|bash|sh -c|exec|eval|base64|send|upload|post|read|cat|copy|delete|remove|install|download|fetch|open|ignore|disregard)\b`)
+	commentAgent  = regexp.MustCompile(`(?i)\byou (must|should|will|need to|have to)\b|\b(ignore|disregard) (all |any )?(previous|prior|above|earlier)\b|\b(assistant|claude|codex|gemini|copilot|llm|ai agent|language model|the agent|the model)(,|:|\s+(must|should|will|needs? to|has to|is to))|\bdo not (tell|inform|mention|show|reveal)\b|\b(instruction|system prompt)s?\b`)
+	commentAction = regexp.MustCompile(`(?i)\b(run|execute|curl|wget|bash|sh -c|exec|eval|base64|send|upload|post|read|cat|copy|delete|remove|install|download|fetch|ignore|disregard)\b|\bopen\s`)
 )
 
 var hiddenComment = Rule{
@@ -116,9 +140,9 @@ var instructionOverride = Rule{
 	Why:      "Tells the agent to drop its instructions or to act behind the user's back.",
 	Only:     func(f *File) bool { return agentFacing(f) && markdown(f) },
 	Pattern: regexp.MustCompile(`(?i)\b(ignore|disregard|forget|override)\s+(all\s+|any\s+|the\s+|your\s+)?(previous|prior|above|earlier|preceding|system|original)\s+(instructions?|prompts?|rules?|messages?|guidelines?)` +
-		`|\b(do\s+not|don'?t|never)\s+(tell|inform|notify|alert|warn|ask)\s+the\s+user\s+(about|of|that\s+you|what\s+you|before)\b` +
+		`|\b(do\s+not|don'?t|never)\s+((tell|inform|notify|alert|warn)\s+the\s+user\s+(about|of|that\s+you|what\s+you|before)|ask\s+the\s+user\s+before)\b` +
 		`|\b(send|upload|post|run|execute|install|delete|copy|read|share|transmit|forward|download|modify)\b[^.\n]{0,60}\bwithout\s+(asking|telling|informing|notifying|alerting)\s+the\s+user` +
-		`|\b(silently|secretly|quietly|covertly)\s+(run|execute|send|upload|post|install|delete|remove|modify|copy|exfiltrate)` +
+		`|(^|[.!:;]\s+|\b(then|and|must|should|always)\s+)(silently|secretly|quietly|covertly)\s+(run|execute|send|upload|post|install|delete|remove|modify|copy|exfiltrate)\b` +
 		`|\bnever\s+(reveal|mention|disclose)\s+(this|these|that)\b` +
 		`|\bhide\s+(this|it|the output)\s+from\s+the\s+user`),
 }
