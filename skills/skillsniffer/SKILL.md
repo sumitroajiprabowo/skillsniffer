@@ -30,7 +30,7 @@ npx -y skillsniffer@latest https://github.com/OWNER/REPO/tree/main/skills/NAME
 # A local folder
 npx -y skillsniffer@latest ./path/to/skill
 
-# Everything installed for Claude Code, Codex, Cursor, Gemini CLI and OpenCode
+# Everything installed for Claude Code, Codex, Antigravity, Gemini CLI, OpenCode, Cursor and other agents
 npx -y skillsniffer@latest
 ```
 
