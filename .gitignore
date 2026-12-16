@@ -1,0 +1,5 @@
+/skillvet
+/dist/
+*.test
+*.out
+coverage.*

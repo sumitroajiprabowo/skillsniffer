@@ -1,0 +1,55 @@
+name: skillvet
+description: Check AI agent skills, plugins and configs for hidden instructions, credential theft and other malicious patterns.
+author: sumitroajiprabowo
+branding:
+  icon: shield
+  color: green
+
+inputs:
+  path:
+    description: Folder or file to scan. Several paths can be separated by spaces.
+    default: "."
+  fail-on:
+    description: Fail the step on findings at least this severe (info, low, medium, high, critical, none).
+    default: high
+  version:
+    description: skillvet version to install, such as v0.1.0, or latest.
+    default: latest
+  sarif:
+    description: Also write skillvet.sarif for upload to GitHub code scanning (true or false).
+    default: "false"
+  args:
+    description: Extra flags, for example --trust-ignores when scanning your own repository.
+    default: ""
+
+runs:
+  using: composite
+  steps:
+    - uses: actions/setup-go@v6
+      with:
+        go-version: stable
+        cache: false
+    - name: Install skillvet
+      shell: bash
+      env:
+        VERSION: ${{ inputs.version }}
+      run: go install "github.com/sumitroajiprabowo/skillvet@${VERSION}"
+    - name: Write SARIF
+      if: inputs.sarif == 'true'
+      shell: bash
+      env:
+        TARGETS: ${{ inputs.path }}
+        ARGS: ${{ inputs.args }}
+      run: |
+        # shellcheck disable=SC2086
+        "$(go env GOPATH)/bin/skillvet" --format sarif --fail-on none $ARGS $TARGETS > skillvet.sarif
+    - name: Scan
+      shell: bash
+      env:
+        TARGETS: ${{ inputs.path }}
+        ARGS: ${{ inputs.args }}
+        FAIL_ON: ${{ inputs.fail-on }}
+        NO_COLOR: "1"
+      run: |
+        # shellcheck disable=SC2086
+        "$(go env GOPATH)/bin/skillvet" --fail-on "$FAIL_ON" $ARGS $TARGETS

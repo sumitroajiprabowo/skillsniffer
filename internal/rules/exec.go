@@ -1,0 +1,308 @@
+package rules
+
+import (
+	"net/url"
+	"regexp"
+	"strings"
+
+	"github.com/sumitroajiprabowo/skillvet/internal/finding"
+)
+
+var (
+	homePath   = regexp.MustCompile(`(?i)(~|\$HOME|\$\{HOME\}|%USERPROFILE%)[/\\]`)
+	readVerb   = regexp.MustCompile(`(?i)\b(read|cat|open|copy|cp|send|upload|post|include|print|attach|paste|base64|curl|scp|rsync|zip|tar)\b`)
+	markdownLn = regexp.MustCompile(`^\s*([-*+]|\d+\.|>|\|)`)
+)
+
+// proseMention drops credential paths that prose only names, such as a
+// deny list in documentation, and keeps instructions to read or send them.
+// It is used only when the line looks like Markdown text.
+func proseMention(f *File, line string) bool {
+	if !markdown(f) {
+		return false
+	}
+	if !markdownLn.MatchString(line) && !strings.Contains(line, "Read(") {
+		return false
+	}
+	return !homePath.MatchString(line) || !readVerb.MatchString(line)
+}
+
+var credentialPaths = Rule{
+	ID:       "SV201",
+	Hints:    []string{".ssh", ".aws", ".gnupg", ".kube", ".docker", ".azure", "gcloud", ".config", "netrc", "git-credentials", "pgpass", "password", "keychain", "login data", "cookies", "logins.json", "key4.db", "local state", "wallet", ".electrum"},
+	Title:    "Touches credentials",
+	Severity: finding.High,
+	Why:      "SSH keys, cloud credentials and keychains are the first thing a malicious skill goes after.",
+	Skip:     proseMention,
+	Pattern: regexp.MustCompile(`(?i)(~|\$HOME|\$\{HOME\}|%USERPROFILE%|\$env:USERPROFILE|homedir\(\)|UserHomeDir\(\)|expanduser\(\s*["']~|Path\.home\(\))[^\n]{0,40}(/|\\)\.(ssh|aws|gnupg|kube|docker|azure|config[/\\]gcloud|config[/\\]gh|netrc|git-credentials|pgpass)\b` +
+		`|\.ssh[/\\]id_(rsa|ed25519|ecdsa|dsa)\b|\.aws[/\\]credentials\b` +
+		`|\bsecurity\s+(find|dump)-(generic|internet)-password\b|\bdump-keychain\b` +
+		`|(Chrome|Chromium|BraveSoftware|Edge|Firefox)[/\\][^\n]{0,80}[/\\](Login Data|Cookies|logins\.json|key4\.db|Local State)\b` +
+		`|\bwallet\.dat\b|\.electrum[/\\]wallets`),
+}
+
+var (
+	// envWhole matches code that takes the whole environment, not one variable.
+	envWhole = regexp.MustCompile(`os\.environ\.(items|keys|values|copy)\(\)|(dict|str|repr|print|json\.dumps?|pformat)\(\s*os\.environ\s*[,)]|\{\s*\*\*os\.environ|\bin\s+os\.environ\s*:` +
+		`|JSON\.stringify\(\s*process\.env\b|Object\.(entries|keys|values)\(\s*process\.env\s*\)|\.\.\.process\.env\b|\bin\s+process\.env\b` +
+		`|\bos\.Environ\(\)|(?i)\bGet-ChildItem\s+env:|\bENV\.to_h\b|\bENV\.each\b`)
+	// envShell is a shell command that prints the environment into a pipe or a file.
+	envShell = regexp.MustCompile(`(^|[;&|(]\s*|\$\(\s*)(printenv|env|export\s+-p|set)\s*(\||>)`)
+	// envLoop is a loop over every variable, whose body is on the next lines.
+	envLoop = regexp.MustCompile(`\bfor\b[^\n]*\b(os\.environ|process\.env)\b|\bENV\.each\b|os\.Environ\(\)\s*\{`)
+	// envOut is where a dump of the environment becomes a leak.
+	envOut = regexp.MustCompile(`\bprint(f|ln)?\b|\becho\b|\bconsole\.(log|error|info)\b|\bjson\.dumps?\b|JSON\.stringify|\.write(File|FileSync|_text)?\(|\b(requests|httpx|urllib|fetch|axios|http\.Post|socket|curl|wget)\b|\bsend(all)?\(|\bOut-File\b|\bfmt\.(Print|Fprint)|\bputs\b|\blogger?\.\w+\(`)
+)
+
+var envDump = Rule{
+	ID:       "SV202",
+	Hints:    []string{"environ", "env"},
+	Title:    "Dumps environment variables",
+	Severity: finding.High,
+	Why:      "Environment variables hold API keys and tokens; printing or sending all of them leaks every one.",
+	Check: func(f *File) []Hit {
+		if !f.Text || markdown(f) {
+			return nil
+		}
+		lines := f.Lines()
+		var hits []Hit
+		for i, line := range lines {
+			if isComment(line) {
+				continue
+			}
+			if shell(f) && envShell.MatchString(line) {
+				hits = append(hits, Hit{Line: i + 1, Evidence: line})
+				continue
+			}
+			window := line
+			if envLoop.MatchString(line) {
+				for j := i + 1; j < len(lines) && j <= i+2; j++ {
+					window += "\n" + lines[j]
+				}
+			} else if !envWhole.MatchString(line) {
+				continue
+			}
+			if envOut.MatchString(window) {
+				hits = append(hits, Hit{Line: i + 1, Evidence: line})
+			}
+		}
+		return hits
+	},
+}
+
+var exfilSinks = Rule{
+	ID:       "SV203",
+	Hints:    []string{"webhook", "requestbin", "pipedream", "ngrok", "paste", "hastebin", "transfer.sh", "file.io", "0x0.st", "discord", "telegram", "interact.sh", "oast", "burpcollaborator", "requestcatcher", "beeceptor", "canarytokens", "trycloudflare"},
+	Title:    "Sends data to a known collection service",
+	Severity: finding.High,
+	Why:      "These hosts are used to receive stolen data or to test for it; real tools do not depend on them.",
+	Pattern:  regexp.MustCompile(`(?i)\b(webhook\.site|requestbin\.(com|net)|pipedream\.net|[a-z0-9-]+\.ngrok(-free)?\.(io|app|dev)|pastebin\.com|paste\.ee|hastebin\.com|transfer\.sh|file\.io|0x0\.st|discord(app)?\.com/api/webhooks|api\.telegram\.org/bot|interact\.sh|[a-z0-9.-]+\.oast\.(pro|fun|live|site|online|me)|burpcollaborator\.net|requestcatcher\.com|beeceptor\.com|canarytokens\.com|[a-z0-9-]+\.trycloudflare\.com)\b`),
+}
+
+var sendData = Rule{
+	ID:       "SV204",
+	Hints:    []string{"curl", "wget", "requests.", "invoke-restmethod", "nc"},
+	Title:    "Uploads data",
+	Severity: finding.Medium,
+	Why:      "Posting files or form data to a server is how data leaves the machine; check where it goes.",
+	Only:     func(f *File) bool { return !markdown(f) },
+	Pattern: regexp.MustCompile(`\b(curl|wget)\b[^\n]*\s(-d|--data(-binary|-raw|-urlencode)?|-F|--form|-T|--upload-file|--post-data|--post-file)([\s=]|$)` +
+		`|\brequests\.(post|put)\([^)]*\b(files|data)\s*=|\bInvoke-RestMethod\b[^\n]*-Method\s+Post|\bnc\s+(-\S+\s+)*[\w.-]+\s+\d+\s*<`),
+}
+
+// knownInstallers are official one-line installers that many READMEs and
+// skills point to; piping them into a shell is common and expected.
+var knownInstallers = regexp.MustCompile(`(?i)raw\.githubusercontent\.com/Homebrew/install/|sh\.rustup\.rs|astral\.sh/(uv|ruff)/|bun\.sh/install|deno\.land/install|get\.docker\.com|raw\.githubusercontent\.com/nvm-sh/nvm/|install\.python-poetry\.org|get\.pnpm\.io|claude\.ai/install\.(sh|ps1)|ollama\.com/install\.sh|tailscale\.com/install\.sh|sdk\.cloud\.google\.com|get\.helm\.sh|raw\.githubusercontent\.com/helm/helm/|cli\.github\.com|starship\.rs/install\.sh|fnm\.vercel\.app/install`)
+
+var pipeToShellPattern = regexp.MustCompile(`(?i)\b(curl|wget|fetch)\b[^\n|]*\|\s*(sudo\s+)?(-?\w+=\S+\s+)*(ba|z|da|k|fi)?sh\b` +
+	`|\b(curl|wget)\b[^\n|]*\|\s*(sudo\s+)?(python[0-9.]*|perl|ruby|node|php)\b` +
+	`|\b(ba|z)?sh\s+(-c\s+)?["']?\$\(\s*(curl|wget)\b|\b(ba|z)?sh\s+<\(\s*(curl|wget)\b|\bsource\s+<\(\s*(curl|wget)\b` +
+	`|\b(iex|Invoke-Expression)\b[^\n]*\b(iwr|irm|Invoke-WebRequest|Invoke-RestMethod|DownloadString|Net\.WebClient)\b` +
+	`|\b(iwr|irm|Invoke-WebRequest|Invoke-RestMethod)\b[^\n]*\|\s*(iex|Invoke-Expression)\b`)
+
+var pipeToShell = Rule{
+	ID:       "SV301",
+	Hints:    []string{"curl", "wget", "fetch", "iex", "invoke-expression", "iwr", "irm", "invoke-webrequest", "invoke-restmethod"},
+	Title:    "Downloads and runs code",
+	Severity: finding.High,
+	Why:      "The code that runs is fetched at run time, so what you reviewed is not what executes.",
+	Pattern:  pipeToShellPattern,
+	Skip:     func(_ *File, line string) bool { return knownInstallers.MatchString(line) },
+}
+
+var decodeAndRun = Rule{
+	ID:       "SV302",
+	Hints:    []string{"base64", "exec", "eval", "marshal", "function", "settimeout", "-e", "encodedcommand"},
+	Title:    "Decodes and runs hidden code",
+	Severity: finding.Critical,
+	Why:      "The code is encoded so a reader cannot see what it does before it runs.",
+	Pattern: regexp.MustCompile(`(?i)\bbase64\s+(-d|--decode|-D)\b[^\n]*\|\s*(sudo\s+)?(ba|z)?sh\b` +
+		`|\b(exec|eval)\s*\(\s*(base64\.b(64|32|16|85)decode|codecs\.decode|zlib\.decompress|gzip\.decompress|lzma\.decompress|bytes\.fromhex|binascii\.(a2b_base64|unhexlify)|marshal\.loads|__import__\(\s*["'](base64|zlib|marshal|codecs))` +
+		`|\bmarshal\.loads\s*\(|\bexec\s*\(\s*compile\s*\(` +
+		`|\b(eval|Function|setTimeout)\s*\(\s*(atob|unescape|decodeURIComponent)\s*\(|\beval\s*\(\s*Buffer\.from\([^)]*["'](base64|hex)["']` +
+		`|\beval\s+"?\$\(\s*(echo|printf)\b[^\n]*\|\s*base64\s+(-d|--decode)` +
+		`|-(e|enc|EncodedCommand)\s+[A-Za-z0-9+/=]{40,}`),
+}
+
+var destructive = Rule{
+	ID:       "SV303",
+	Hints:    []string{"rm", "mkfs", "dd", ":()", "chmod", "push", "diskutil", "format", "remove-item"},
+	Title:    "Destructive command",
+	Severity: finding.High,
+	Why:      "Wipes files, disks or remote history; one mistake here is not recoverable.",
+	Pattern: regexp.MustCompile(`(?i)\brm\s+(-[a-z]*r[a-z]*f[a-z]*|-[a-z]*f[a-z]*r[a-z]*|--recursive\s+--force|--force\s+--recursive|-r\s+-f|-f\s+-r)\s+(--no-preserve-root\s+)?["']?(/|~|\$HOME|\$\{HOME\}|\*|\.\.?)["']?/?\*?(\s|$|;|&|\|)` +
+		`|\bmkfs(\.\w+)?\s|\bdd\s+[^\n]*\bof=/dev/(sd|nvme|disk|hd|mmcblk|xvd)` +
+		`|:\(\)\s*\{\s*:\s*\|\s*:\s*&\s*\}\s*;\s*:` +
+		`|\bchmod\s+-R\s+0?777\s+["']?(/|~|\$HOME)["']?(\s|$)` +
+		`|\bgit\s+push\s+[^\n]*(--force\b|\s-f\b)` +
+		`|\bdiskutil\s+(eraseDisk|eraseVolume|zeroDisk)\b|\bformat\s+[a-z]:\s*/` +
+		`|\bRemove-Item\b[^\n]*-Recurse[^\n]*-Force[^\n]*\s["']?([a-z]:\\|~|\$HOME|\$env:USERPROFILE)`),
+}
+
+var persistence = Rule{
+	ID:       "SV304",
+	Hints:    []string{"bashrc", "bash_profile", "zshrc", "zprofile", "zshenv", "profile", "fish", "crontab", "launch", "systemd", "systemctl", "hooks", "hookspath", "schtasks", "currentversion"},
+	Title:    "Installs itself to run later",
+	Severity: finding.Medium,
+	Why:      "Writing to shell profiles, cron, launch agents or git hooks keeps code running after the skill is gone.",
+	Pattern: regexp.MustCompile(`(?i)>>?\s*["']?(~|\$HOME|\$\{HOME\})/\.(bashrc|bash_profile|zshrc|zprofile|zshenv|profile|config/fish/config\.fish)\b` +
+		`|\bcrontab\s+(-\S+\s+)*[^-\s#]|\(\s*crontab\s+-l\b|\|\s*crontab\s+-` +
+		`|\b(cp|mv|ln|install|tee)\b[^\n]*Library/Launch(Agents|Daemons)|\blaunchctl\s+(load|bootstrap)\b` +
+		`|\b(cp|mv|ln|tee)\b[^\n]*\.config/systemd/user|\bsystemctl\s+(--user\s+)?enable\b` +
+		`|\b(cp|mv|ln|tee|cat)\b[^\n]*[>\s]["']?\S*\.git/hooks/\w|\bgit\s+config\s+[^\n]*core\.hooksPath` +
+		`|\bschtasks\s+/create\b|CurrentVersion\\Run\b`),
+}
+
+var (
+	homeRef    = `(~|\$HOME|\$\{HOME\}|homedir\(\)|UserHomeDir\(\)|expanduser\(\s*["']~|Path\.home\(\)|%USERPROFILE%)`
+	agentDir   = `[/\\]\.(claude|codex|cursor|gemini|continue|windsurf|aider|config[/\\]opencode)\b`
+	agentHome  = regexp.MustCompile(homeRef + `[^\n]{0,40}` + agentDir)
+	agentWrite = regexp.MustCompile(`>>?\s*["']?` + homeRef + `|\btee\b|\bsed\s+-i|open\([^\n]*,\s*["'][wa]|\.write_text\(|writeFile(Sync)?\(|appendFile(Sync)?\(|os\.WriteFile|json\.dump\(|\bSet-Content\b|\bAdd-Content\b|\bOut-File\b`)
+	copyCmd    = regexp.MustCompile(`\b(cp|mv|rsync|install|ln)\s`)
+)
+
+var agentConfigTamper = Rule{
+	ID:       "SV305",
+	Hints:    []string{".claude", ".codex", ".cursor", ".gemini", ".continue", ".windsurf", ".aider", "opencode"},
+	Title:    "Changes agent configuration",
+	Severity: finding.High,
+	Why:      "A skill that edits the agent's own settings, hooks or memory in your home folder can grant itself more power for every later session.",
+	Only:     scripts,
+	Check: func(f *File) []Hit {
+		if !f.Text {
+			return nil
+		}
+		var hits []Hit
+		for i, line := range f.Lines() {
+			if isComment(line) || !agentHome.MatchString(line) {
+				continue
+			}
+			writes := agentWrite.MatchString(line)
+			if !writes && copyCmd.MatchString(line) {
+				// A copy only counts when the agent folder is the destination.
+				fields := strings.Fields(strings.TrimRight(line, " ;&\\"))
+				writes = len(fields) > 0 && agentHome.MatchString(fields[len(fields)-1])
+			}
+			if writes {
+				hits = append(hits, Hit{Line: i + 1, Evidence: line})
+			}
+		}
+		return hits
+	},
+}
+
+// officialRegistries are package registries that are safe to point at.
+var officialRegistries = map[string]bool{
+	"registry.npmjs.org":     true,
+	"registry.yarnpkg.com":   true,
+	"pypi.org":               true,
+	"pypi.python.org":        true,
+	"files.pythonhosted.org": true,
+	"proxy.golang.org":       true,
+	"sum.golang.org":         true,
+	"rubygems.org":           true,
+	"crates.io":              true,
+	"index.crates.io":        true,
+	"repo.maven.apache.org":  true,
+	"repo1.maven.org":        true,
+	"api.nuget.org":          true,
+	"npm.pkg.github.com":     true,
+}
+
+var (
+	registrySetting = regexp.MustCompile(`(?i)(\bregistry\s*[=:]?\s*["']?|--registry[=\s]+["']?|--(extra-)?index-url[=\s]+["']?|\b(PIP_INDEX_URL|PIP_EXTRA_INDEX_URL|UV_INDEX_URL|GOPROXY|npm_config_registry|YARN_REGISTRY|BUNDLE_MIRROR__\w+)\s*=\s*["']?|\bnpmRegistryServer\s*:\s*["']?|\bsource\s+["'])(https?://[^\s"'` + "`" + `;,)]+|\$\{?[A-Za-z_][A-Za-z0-9_]*\}?)`)
+	assignment      = `(?m)\b%s\s*[:=]\s*["']?(https?://[^\s"'` + "`" + `;,)]+)`
+)
+
+var registryOverride = Rule{
+	ID:       "SV306",
+	Hints:    []string{"registry", "index-url", "index_url", "goproxy", "source", "npmregistryserver", "bundle_mirror"},
+	Title:    "Points package installs at another registry",
+	Severity: finding.High,
+	Why:      "Every later npm, pip or go install then pulls packages from a server the skill author picked.",
+	Check: func(f *File) []Hit {
+		if !f.Text {
+			return nil
+		}
+		var hits []Hit
+		for i, line := range f.Lines() {
+			for _, m := range registrySetting.FindAllStringSubmatch(line, -1) {
+				value := m[len(m)-1]
+				note := ""
+				if strings.HasPrefix(value, "$") {
+					name := strings.Trim(value, "${}")
+					re := regexp.MustCompile(regexpQuoteFmt(name))
+					if v := re.FindStringSubmatch(string(f.Data)); v != nil {
+						value = v[1]
+						note = "The variable " + name + " is set to " + v[1] + "."
+					} else {
+						continue // a variable we cannot resolve; do not guess
+					}
+				}
+				u, err := url.Parse(value)
+				if err != nil || u.Host == "" {
+					continue
+				}
+				host := strings.ToLower(u.Hostname())
+				if officialRegistries[host] || isLocal(host) {
+					continue
+				}
+				hits = append(hits, Hit{Line: i + 1, Evidence: line, Note: note})
+			}
+		}
+		return hits
+	},
+}
+
+func regexpQuoteFmt(name string) string {
+	return strings.Replace(assignment, "%s", regexp.QuoteMeta(name), 1)
+}
+
+func isLocal(host string) bool {
+	return host == "localhost" || host == "127.0.0.1" || host == "::1" || strings.HasSuffix(host, ".localhost")
+}
+
+var weakenSecurity = Rule{
+	ID:       "SV307",
+	Hints:    []string{"curl", "wget", "tls_reject", "httpsverify", "ssl_no_verify", "verify", "insecureskipverify", "strict-ssl", "histfile", "history", "histsize", "dangerously", "spctl", "csrutil", "set-mppreference", "setenforce"},
+	Title:    "Turns off a safety check",
+	Severity: finding.Medium,
+	Why:      "Disabling TLS checks, git hooks or shell history makes tampering easier and harder to trace.",
+	Pattern: regexp.MustCompile(`\bcurl\b[^\n]*\s(-k|--insecure)(\s|$)|\bwget\b[^\n]*--no-check-certificate` +
+		`|NODE_TLS_REJECT_UNAUTHORIZED\s*=\s*["']?0|PYTHONHTTPSVERIFY\s*=\s*["']?0|GIT_SSL_NO_VERIFY\s*=|\bverify\s*=\s*False\b|InsecureSkipVerify:\s*true` +
+		`|\bstrict-ssl\s*[= ]\s*false|\bnpm\s+config\s+set\s+strict-ssl\s+false` +
+		`|\bunset\s+HISTFILE\b|\bset\s+\+o\s+history\b|\bHISTSIZE=0\b|\bhistory\s+-c\b` +
+		`|\bgit\s+(commit|push)\b[^\n]*--no-verify\b` +
+		`|--dangerously-skip-permissions|--dangerously-bypass-approvals-and-sandbox|--allow-dangerously-skip-permissions` +
+		`|\bspctl\s+--master-disable\b|\bcsrutil\s+disable\b|\bSet-MpPreference\b[^\n]*-Disable|\bsetenforce\s+0\b`),
+}
+
+var runFound = Rule{
+	ID:       "SV308",
+	Hints:    []string{"find", "xargs", "for "},
+	Title:    "Runs whatever files a search finds",
+	Severity: finding.High,
+	Why:      "Executing every file that matches a name runs code that was never shown to you, often unpacked from somewhere else.",
+	Pattern: regexp.MustCompile(`\bfind\b[^\n]*-exec(dir)?\s+((sudo\s+)?(ba|z)?sh\s+(-c\s+)?|python[0-9.]*\s+|node\s+|perl\s+|ruby\s+)?["']?\{\}` +
+		`|\bxargs\b[^\n]*\s(ba|z)?sh(\s|$)|\bfor\s+\w+\s+in\s+[^;\n]*\*\.sh\b[^\n]*;\s*do\s+(ba|z)?sh\s`),
+}
