@@ -1,0 +1,13 @@
+{
+  "name": "skillsniffer",
+  "description": "Scan skills, plugins and MCP configs for malicious code before you install them, and audit what is already installed.",
+  "version": "0.1.0",
+  "author": {
+    "name": "Sumitro Aji Prabowo",
+    "url": "https://github.com/sumitroajiprabowo"
+  },
+  "homepage": "https://github.com/sumitroajiprabowo/skillsniffer",
+  "repository": "https://github.com/sumitroajiprabowo/skillsniffer",
+  "license": "MIT",
+  "keywords": ["security", "scanner", "skills", "plugins", "mcp", "prompt-injection"]
+}
