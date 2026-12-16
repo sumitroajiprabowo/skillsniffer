@@ -1,4 +1,5 @@
-// Package cli is the skillsniffer command line.
+// Package cli implements the skillsniffer command line: argument parsing,
+// choosing what to scan, filtering findings and picking the exit code.
 package cli
 
 import (
@@ -16,30 +17,36 @@ import (
 	"github.com/sumitroajiprabowo/skillsniffer/internal/scanner"
 )
 
-// Exit codes.
+// Exit codes. They are part of the public interface: CI pipelines and the
+// GitHub Action rely on them.
 const (
-	OK       = 0
-	Findings = 1
-	Error    = 2
+	OK       = 0 // nothing at or above --fail-on
+	Findings = 1 // at least one finding at or above --fail-on
+	Error    = 2 // bad arguments, or a target that could not be scanned
 )
 
 const usage = `skillsniffer checks AI agent skills, plugins and configs before you install them.
 
 Usage:
-  skillsniffer [scan] [flags] <path | github-url>...
-  skillsniffer rules [--markdown]
-  skillsniffer version
+  skillsniffer                              scan what your agents already have installed
+  skillsniffer [scan] [flags] <target>...   scan folders, files or GitHub URLs
+  skillsniffer rules [--markdown]           list the rules
+  skillsniffer version                      print the version
 
 Examples:
+  skillsniffer
   skillsniffer ./my-skill
-  skillsniffer ~/.claude
   skillsniffer https://github.com/owner/repo/tree/main/skills/pdf
   skillsniffer --format sarif --fail-on medium . > skillsniffer.sarif
 
 Flags:
 `
 
-// Run executes the command and returns the exit code.
+// homeDir is replaced in tests.
+var homeDir = os.UserHomeDir
+
+// Run executes the command line in args (without the program name) and
+// returns the process exit code.
 func Run(args []string, stdout, stderr io.Writer, version string) int {
 	if len(args) > 0 {
 		switch args[0] {
@@ -61,13 +68,15 @@ func Run(args []string, stdout, stderr io.Writer, version string) int {
 	fl := flag.NewFlagSet("skillsniffer", flag.ContinueOnError)
 	fl.SetOutput(stderr)
 	format := fl.String("format", "text", "output format: text, json or sarif")
-	failOn := fl.String("fail-on", "high", "exit with code 1 when a finding is at least this severe (info, low, medium, high, critical, or none)")
+	failOn := fl.String("fail-on", "high", "exit with code 1 when a finding is at least this severe: info, low, medium, high, critical, or none")
 	minSev := fl.String("min-severity", "low", "hide findings below this severity")
-	noColor := fl.Bool("no-color", false, "disable colors in text output")
-	withTests := fl.Bool("include-tests", false, "also report findings in test files and folders (hidden by default)")
-	trust := fl.Bool("trust-ignores", false, "honor .skillsnifferignore and skillsniffer:ignore comments; only for code you wrote")
+	noColor := fl.Bool("no-color", false, "disable colors in text output (NO_COLOR is also honored)")
+	withTests := fl.Bool("include-tests", false, "also report findings in test files and folders, which are hidden by default")
+	trust := fl.Bool("trust-ignores", false, "honor .skillsnifferignore and skillsniffer:ignore comments; use only on code you wrote")
+	withDeps := fl.Bool("include-deps", false, "also scan dependency folders such as node_modules and Python virtual environments")
+	installed := fl.Bool("installed", false, "scan the skills, plugins and settings your agents have installed (the default with no targets)")
 	var excludes multiFlag
-	fl.Var(&excludes, "exclude", "skip paths matching this glob, such as 'docs/*' (repeatable)")
+	fl.Var(&excludes, "exclude", "skip paths matching this glob, such as 'docs/*'; repeatable")
 	fl.Usage = func() {
 		fmt.Fprint(stderr, usage)
 		fl.PrintDefaults()
@@ -78,8 +87,11 @@ func Run(args []string, stdout, stderr io.Writer, version string) int {
 		}
 		return Error
 	}
-	if fl.NArg() == 0 {
-		fl.Usage()
+
+	switch *format {
+	case "text", "json", "sarif":
+	default:
+		fmt.Fprintf(stderr, "skillsniffer: unknown format %q (want text, json or sarif)\n", *format)
 		return Error
 	}
 	floor, err := finding.ParseSeverity(*minSev)
@@ -87,7 +99,7 @@ func Run(args []string, stdout, stderr io.Writer, version string) int {
 		fmt.Fprintln(stderr, "skillsniffer:", err)
 		return Error
 	}
-	fail := finding.Critical + 1
+	fail := finding.Critical + 1 // above every severity: never fail
 	if *failOn != "none" {
 		if fail, err = finding.ParseSeverity(*failOn); err != nil {
 			fmt.Fprintln(stderr, "skillsniffer:", err)
@@ -95,25 +107,44 @@ func Run(args []string, stdout, stderr io.Writer, version string) int {
 		}
 	}
 
+	var targets []target
+	if *installed || fl.NArg() == 0 {
+		home, err := homeDir()
+		if err != nil {
+			fmt.Fprintln(stderr, "skillsniffer: cannot find your home folder:", err)
+			return Error
+		}
+		targets = installedTargets(home)
+		if len(targets) == 0 {
+			fmt.Fprintln(stderr, "skillsniffer: no agent skills, plugins or settings found in your home folder; pass a path or a GitHub URL to scan")
+			return OK
+		}
+	}
+	for _, a := range fl.Args() {
+		targets = append(targets, target{path: a, label: a})
+	}
+
 	all := rules.All()
 	var results []scanner.Result
-	for _, target := range fl.Args() {
-		res, err := scanTarget(target, all, scanner.Options{TrustIgnores: *trust, Exclude: excludes})
+	for _, t := range targets {
+		opt := scanner.Options{TrustIgnores: *trust, Exclude: excludes, IncludeDeps: *withDeps}
+		if t.installed {
+			// Deleted skills wait in .trash until the agent purges them, and
+			// __pycache__ holds bytecode that Python wrote on this machine
+			// while running an installed skill.
+			opt.Exclude = append(append([]string(nil), excludes...), ".trash/", "__pycache__/")
+		}
+		res, err := scanTarget(t.path, all, opt)
 		if err != nil {
-			fmt.Fprintf(stderr, "skillsniffer: %s: %v\n", target, err)
+			fmt.Fprintf(stderr, "skillsniffer: %s: %v\n", t.label, err)
 			return Error
+		}
+		if t.label != t.path {
+			res.Target = t.label
 		}
 		res.Findings = filter(res.Findings, floor)
 		if !*withTests {
-			kept := res.Findings[:0]
-			for _, f := range res.Findings {
-				if scanner.IsTestPath(f.Path) {
-					res.HiddenInTests++
-					continue
-				}
-				kept = append(kept, f)
-			}
-			res.Findings = kept
+			res.Findings, res.HiddenInTests = dropTests(res.Findings)
 		}
 		results = append(results, res)
 	}
@@ -125,9 +156,6 @@ func Run(args []string, stdout, stderr io.Writer, version string) int {
 		err = report.JSON(stdout, results, version)
 	case "sarif":
 		err = report.SARIF(stdout, results, version)
-	default:
-		fmt.Fprintf(stderr, "skillsniffer: unknown format %q (want text, json or sarif)\n", *format)
-		return Error
 	}
 	if err != nil {
 		fmt.Fprintln(stderr, "skillsniffer:", err)
@@ -143,6 +171,7 @@ func Run(args []string, stdout, stderr io.Writer, version string) int {
 	return OK
 }
 
+// scanTarget scans a local path, or downloads and scans a GitHub URL.
 func scanTarget(target string, all []rules.Rule, opt scanner.Options) (scanner.Result, error) {
 	repo, ok := fetch.Parse(target)
 	if !ok {
@@ -162,6 +191,7 @@ func scanTarget(target string, all []rules.Rule, opt scanner.Options) (scanner.R
 	return res, nil
 }
 
+// filter keeps findings at or above floor.
 func filter(fs []finding.Finding, floor finding.Severity) []finding.Finding {
 	out := fs[:0]
 	for _, f := range fs {
@@ -172,12 +202,28 @@ func filter(fs []finding.Finding, floor finding.Severity) []finding.Finding {
 	return out
 }
 
+// dropTests removes findings in test files and returns how many it removed.
+func dropTests(fs []finding.Finding) ([]finding.Finding, int) {
+	out := fs[:0]
+	hidden := 0
+	for _, f := range fs {
+		if scanner.IsTestPath(f.Path) {
+			hidden++
+			continue
+		}
+		out = append(out, f)
+	}
+	return out, hidden
+}
+
 func listRules(w io.Writer) {
 	for _, r := range rules.All() {
 		fmt.Fprintf(w, "%s  %-8s  %s\n", r.ID, strings.ToUpper(r.Severity.String()), r.Title)
 	}
 }
 
+// isTerminal reports whether w is a character device, so colors are only
+// written to an interactive terminal and never into files or pipes.
 func isTerminal(w io.Writer) bool {
 	f, ok := w.(*os.File)
 	if !ok {
@@ -187,23 +233,8 @@ func isTerminal(w io.Writer) bool {
 	return err == nil && info.Mode()&os.ModeCharDevice != 0
 }
 
-// multiFlag collects a flag given more than once.
+// multiFlag collects a flag that may be given more than once.
 type multiFlag []string
 
 func (m *multiFlag) String() string     { return strings.Join(*m, ",") }
 func (m *multiFlag) Set(v string) error { *m = append(*m, v); return nil }
-
-// RulesMarkdown renders docs/rules.md.
-func RulesMarkdown() string {
-	var b strings.Builder
-	b.WriteString("# Rules\n\n")
-	b.WriteString("This file is generated by `skillsniffer rules --markdown`; do not edit it by hand.\n\n")
-	b.WriteString("| ID | Severity | Rule |\n|---|---|---|\n")
-	for _, r := range rules.All() {
-		fmt.Fprintf(&b, "| [%s](#%s) | %s | %s |\n", r.ID, strings.ToLower(r.ID), r.Severity, r.Title)
-	}
-	for _, r := range rules.All() {
-		fmt.Fprintf(&b, "\n<a id=\"%s\"></a>\n## %s: %s\n\nSeverity: **%s**\n\n%s\n", strings.ToLower(r.ID), r.ID, r.Title, r.Severity, r.Why)
-	}
-	return b.String()
-}
