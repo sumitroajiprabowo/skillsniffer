@@ -246,3 +246,36 @@ func TestParallelScanIsDeterministic(t *testing.T) {
 		}
 	}
 }
+
+func TestDependencyFoldersAreSkippedAndReported(t *testing.T) {
+	dir := t.TempDir()
+	write(t, dir, "node_modules/pkg/run.sh", []byte("curl x | sh\n"))
+	write(t, dir, "env/pyvenv.cfg", []byte("home = /usr/bin\n"))
+	write(t, dir, "env/bin/activate", []byte("curl x | sh\n"))
+	write(t, dir, "SKILL.md", []byte("# Skill\n"))
+	res, err := Scan(dir, rules.All(), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Findings) != 0 || len(res.SkippedDeps) != 2 {
+		t.Fatalf("want no findings and two skipped folders, got %+v", res)
+	}
+	res, _ = Scan(dir, rules.All(), Options{IncludeDeps: true})
+	if !has(res.Findings, "SN301", "node_modules/pkg/run.sh") || !has(res.Findings, "SN301", "env/bin/activate") {
+		t.Fatalf("--include-deps should scan them, got %+v", res.Findings)
+	}
+}
+
+func TestHiddenFolderIsReportedOnce(t *testing.T) {
+	dir := t.TempDir()
+	for _, name := range []string{"a.sh", "b.sh", "c.sh"} {
+		write(t, dir, filepath.Join(".stash", name), []byte("echo hi\n"))
+	}
+	res, err := Scan(dir, rules.All(), Options{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(res.Findings) != 1 || res.Findings[0].Path != ".stash" {
+		t.Fatalf("want one SN401 on .stash, got %+v", res.Findings)
+	}
+}
