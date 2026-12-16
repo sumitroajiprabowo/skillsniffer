@@ -19,6 +19,30 @@ archives:
 checksum:
   name_template: checksums.txt
 
+# Published to github.com/sumitroajiprabowo/homebrew-tap as a cask, so that
+# "brew install sumitroajiprabowo/tap/skillsniffer" works on macOS and Linux.
+# The step is skipped until the HOMEBREW_TAP_TOKEN secret is set.
+homebrew_casks:
+  - name: skillsniffer
+    repository:
+      owner: sumitroajiprabowo
+      name: homebrew-tap
+      token: "{{ .Env.HOMEBREW_TAP_TOKEN }}"
+    homepage: https://github.com/sumitroajiprabowo/skillsniffer
+    description: Scan AI agent skills, plugins and MCP configs for malicious code
+    license: MIT
+    skip_upload: '{{ if index .Env "HOMEBREW_TAP_TOKEN" }}false{{ else }}true{{ end }}'
+    commit_author:
+      name: Sumitro Aji Prabowo
+      email: 30796126+sumitroajiprabowo@users.noreply.github.com
+    hooks:
+      post:
+        # The binary is not notarized; without this, macOS refuses to run it.
+        install_steps: |
+          on_macos do
+            run "/usr/bin/xattr", args: ["-dr", "com.apple.quarantine", "{{ .StagedPath }}/skillsniffer"]
+          end
+
 changelog:
   sort: asc
   filters:
