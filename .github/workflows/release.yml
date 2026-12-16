@@ -48,6 +48,9 @@ jobs:
       id-token: write # npm provenance and trusted publishing
     env:
       NODE_AUTH_TOKEN: ${{ secrets.NPM_TOKEN }}
+      # setup-node puts a placeholder in NODE_AUTH_TOKEN when it is empty,
+      # so whether a token exists is decided here, before that happens.
+      HAS_NPM_TOKEN: ${{ secrets.NPM_TOKEN != '' }}
     steps:
       - uses: actions/checkout@v6
       - uses: actions/download-artifact@v6
@@ -65,10 +68,10 @@ jobs:
       # variable NPM_TRUSTED_PUBLISHING set to true. Without either, the
       # release still succeeds and npm is skipped.
       - name: Publish
-        if: env.NODE_AUTH_TOKEN != '' || vars.NPM_TRUSTED_PUBLISHING == 'true'
+        if: env.HAS_NPM_TOKEN == 'true' || vars.NPM_TRUSTED_PUBLISHING == 'true'
         env:
           NPM_PUBLISH_FLAGS: --provenance
         run: npm/publish.sh npm/out
       - name: Explain a skipped publish
-        if: env.NODE_AUTH_TOKEN == '' && vars.NPM_TRUSTED_PUBLISHING != 'true'
+        if: env.HAS_NPM_TOKEN != 'true' && vars.NPM_TRUSTED_PUBLISHING != 'true'
         run: echo "::notice::npm publish skipped; set the NPM_TOKEN secret or enable trusted publishing."
