@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"path"
 	"regexp"
+	"sort"
 	"strings"
 	"unicode/utf8"
 
@@ -63,6 +64,9 @@ type Hit struct {
 	Line     int
 	Evidence string
 	Note     string // optional detail appended to the rule's explanation
+	// Path, when set, reports the finding on this path instead of the
+	// file's own, such as the hidden folder that holds the file.
+	Path string
 }
 
 // Rule is one check.
@@ -126,7 +130,7 @@ func Run(f *File, rs []Rule) []finding.Finding {
 				if low != nil && i < len(low) && !hinted(low[i], r.Hints) {
 					continue
 				}
-				loc := r.Pattern.FindStringIndex(line)
+				loc := find(r.Pattern, line, r.Hints)
 				if loc == nil {
 					continue
 				}
@@ -139,7 +143,7 @@ func Run(f *File, rs []Rule) []finding.Finding {
 				if (prose || r.Negated) && warnsAgainst(line[:loc[0]]) {
 					continue // "never run curl | sh" is advice, not an instruction
 				}
-				hits = append(hits, Hit{Line: i + 1, Evidence: line})
+				hits = append(hits, Hit{Line: i + 1, Evidence: around(line, loc[0], loc[1])})
 			}
 		}
 		seen := map[Hit]bool{}
@@ -152,11 +156,15 @@ func Run(f *File, rs []Rule) []finding.Finding {
 			if h.Note != "" {
 				why = h.Note + " " + why
 			}
+			p := f.Path
+			if h.Path != "" {
+				p = h.Path
+			}
 			out = append(out, finding.Finding{
 				RuleID:   r.ID,
 				Title:    r.Title,
 				Severity: r.Severity,
-				Path:     f.Path,
+				Path:     p,
 				Line:     h.Line,
 				Evidence: clip(h.Evidence),
 				Why:      why,
@@ -221,6 +229,35 @@ func suppressed(f *File, line int, id string) bool {
 
 const maxEvidence = 160
 
+// around returns the part of a long line near a match at line[start:end],
+// so evidence from minified code shows the match rather than the first
+// characters of the line. Short lines are returned whole.
+func around(line string, start, end int) string {
+	if len(line) <= maxEvidence {
+		return line
+	}
+	from := start - 50
+	if from < 0 {
+		from = 0
+	}
+	to := end + 100
+	if to > len(line) {
+		to = len(line)
+	}
+	// Move the cut points onto rune boundaries.
+	for from > 0 && !utf8.RuneStart(line[from]) {
+		from--
+	}
+	for to < len(line) && !utf8.RuneStart(line[to]) {
+		to++
+	}
+	out := line[from:to]
+	if from > 0 {
+		out = "…" + out
+	}
+	return out
+}
+
 // clip trims evidence and makes control and invisible characters visible.
 func clip(s string) string {
 	s = strings.TrimSpace(s)
@@ -272,6 +309,143 @@ func IsBinary(data []byte) bool {
 	return true
 }
 
+// Long lines, such as minified JavaScript, are not searched whole. Go's
+// regexp engine is much slower on one huge input than on many small ones,
+// so find and findAll search only the text around each place where one of
+// the rule's hints occurs: every match contains a hint, and a match that
+// reaches at most windowOverlap bytes past its hint on either side is fully
+// inside the searched span. Rules match single commands, which are shorter.
+const (
+	windowSize    = 512
+	windowOverlap = 128
+)
+
+// spans returns the parts of a long line to search, as [start, end) byte
+// offsets in ascending order. With no hints, it covers the whole line in
+// overlapping windows.
+func spans(line string, hints []string) [][2]int {
+	var raw [][2]int
+	if hints == nil {
+		for start := 0; start < len(line); start += windowSize - windowOverlap {
+			raw = append(raw, [2]int{start, min(start+windowSize, len(line))})
+		}
+	} else {
+		low := asciiLower(line)
+		for _, h := range hints {
+			for from := 0; ; {
+				i := strings.Index(low[from:], h)
+				if i < 0 {
+					break
+				}
+				p := from + i
+				raw = append(raw, [2]int{max(0, p-windowOverlap), min(len(line), p+len(h)+windowOverlap)})
+				from = p + len(h)
+			}
+		}
+		sort.Slice(raw, func(i, j int) bool { return raw[i][0] < raw[j][0] })
+	}
+	// Merge spans that overlap, then cut very long ones back into windows
+	// that overlap by windowOverlap.
+	var out [][2]int
+	for _, r := range raw {
+		if n := len(out); n > 0 && r[0] <= out[n-1][1] {
+			out[n-1][1] = max(out[n-1][1], r[1])
+			continue
+		}
+		out = append(out, r)
+	}
+	var cut [][2]int
+	for _, r := range out {
+		for start := r[0]; ; start += windowSize - windowOverlap {
+			end := min(start+windowSize, r[1])
+			cut = append(cut, [2]int{start, end})
+			if end == r[1] {
+				break
+			}
+		}
+	}
+	// Move cut points onto rune boundaries.
+	for i := range cut {
+		for cut[i][0] > 0 && !utf8.RuneStart(line[cut[i][0]]) {
+			cut[i][0]--
+		}
+		for cut[i][1] < len(line) && !utf8.RuneStart(line[cut[i][1]]) {
+			cut[i][1]++
+		}
+	}
+	return cut
+}
+
+// asciiLower lowercases ASCII letters only, so byte offsets stay the same.
+// Hints are ASCII.
+func asciiLower(s string) string {
+	b := []byte(s)
+	for i, c := range b {
+		if 'A' <= c && c <= 'Z' {
+			b[i] = c + 'a' - 'A'
+		}
+	}
+	return string(b)
+}
+
+// find returns the position of the first match of re in line, like
+// FindStringIndex, searching long lines only around hints (see spans).
+func find(re *regexp.Regexp, line string, hints []string) []int {
+	if len(line) <= 2*windowSize {
+		return re.FindStringIndex(line)
+	}
+	for _, sp := range spans(line, hints) {
+		for _, loc := range re.FindAllStringIndex(line[sp[0]:sp[1]], -1) {
+			// A span starts in the middle of the line, so a match of "^"
+			// at its start is not a real start of line.
+			if sp[0] == 0 || loc[0] > 0 {
+				return []int{sp[0] + loc[0], sp[0] + loc[1]}
+			}
+		}
+	}
+	return nil
+}
+
+// findAll returns the submatches of every match of re in line, like
+// FindAllStringSubmatch, searching long lines only around hints. A match
+// found in two overlapping spans is returned once.
+func findAll(re *regexp.Regexp, line string, hints []string) [][]string {
+	if len(line) <= 2*windowSize {
+		return re.FindAllStringSubmatch(line, -1)
+	}
+	var out [][]string
+	next := 0 // a new match must start at or after this offset
+	for _, sp := range spans(line, hints) {
+		win := line[sp[0]:sp[1]]
+		for _, m := range re.FindAllStringSubmatchIndex(win, -1) {
+			if (sp[0] > 0 && m[0] == 0) || sp[0]+m[0] < next {
+				continue
+			}
+			sub := make([]string, len(m)/2)
+			for k := range sub {
+				if m[2*k] >= 0 {
+					sub[k] = win[m[2*k]:m[2*k+1]]
+				}
+			}
+			out = append(out, sub)
+			next = sp[0] + m[1]
+		}
+	}
+	return out
+}
+
+// lineHas reports whether line i (0-based) contains one of hints, ignoring
+// case. It lets a Check skip lines before running a regular expression.
+func (f *File) lineHas(i int, hints []string) bool {
+	_, low := f.lowered()
+	return i < len(low) && hinted(low[i], hints)
+}
+
+// tableRow reports whether a trimmed line of Markdown is a table row.
+func tableRow(trimmed string) bool {
+	return strings.HasPrefix(trimmed, "|")
+}
+
 func hasExt(exts ...string) func(*File) bool {
 	return func(f *File) bool {
 		e := f.Ext()
@@ -304,6 +478,7 @@ func All() []Rule {
 		envDump,
 		exfilSinks,
 		sendData,
+		chatWebhook,
 		// Running code.
 		pipeToShell,
 		decodeAndRun,
