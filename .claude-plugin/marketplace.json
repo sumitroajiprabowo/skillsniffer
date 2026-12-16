@@ -1,0 +1,18 @@
+{
+  "name": "skillsniffer",
+  "owner": {
+    "name": "Sumitro Aji Prabowo",
+    "url": "https://github.com/sumitroajiprabowo"
+  },
+  "metadata": {
+    "description": "Security scanning for agent skills, plugins and MCP servers."
+  },
+  "plugins": [
+    {
+      "name": "skillsniffer",
+      "source": "./",
+      "description": "Scan skills, plugins and MCP configs for malicious code before you install them, and audit what is already installed.",
+      "category": "security"
+    }
+  ]
+}
