@@ -1,0 +1,5 @@
+blank_issues_enabled: false
+contact_links:
+  - name: Report a bypass privately
+    url: https://github.com/sumitroajiprabowo/skillsniffer/security/advisories/new
+    about: A new way to get malicious code past skillsniffer, or a security bug in skillsniffer itself.
