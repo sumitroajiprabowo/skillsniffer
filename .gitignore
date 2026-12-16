@@ -5,3 +5,4 @@
 coverage.*
 dist/
 npm/out/
+.DS_Store
