@@ -25,9 +25,27 @@ import (
 	"github.com/sumitroajiprabowo/skillsniffer/internal/rules"
 )
 
-// skipDirs are folders that are never entered: version control metadata and
-// installed dependencies, which are not part of what a skill ships.
-var skipDirs = map[string]bool{".git": true, ".hg": true, ".svn": true, "node_modules": true}
+// vcsDirs hold version control metadata and are never entered.
+var vcsDirs = map[string]bool{".git": true, ".hg": true, ".svn": true}
+
+// depDirs hold installed dependencies or downloaded tools rather than code
+// the skill's author wrote. They are skipped unless Options.IncludeDeps is
+// set, and the number skipped is reported so the user knows.
+var depDirs = map[string]bool{
+	"node_modules": true, "bower_components": true, "site-packages": true,
+	"ms-playwright": true, ".tox": true, ".nox": true,
+}
+
+// isDepDir reports whether the folder at p, named name, holds installed
+// dependencies. Python virtual environments are recognized by their
+// pyvenv.cfg file, whatever the folder is called.
+func isDepDir(p, name string) bool {
+	if depDirs[name] {
+		return true
+	}
+	_, err := os.Lstat(filepath.Join(p, "pyvenv.cfg"))
+	return err == nil
+}
 
 // Result is the outcome of scanning one target.
 type Result struct {
@@ -44,6 +62,9 @@ type Result struct {
 	// Unreadable lists files that could not be read, with the reason. The
 	// scan continues past them, but the user should know they were skipped.
 	Unreadable []string `json:"unreadable,omitempty"`
+	// SkippedDeps lists dependency folders, such as node_modules or a
+	// Python virtual environment, that were not scanned.
+	SkippedDeps []string `json:"skipped_dependency_folders,omitempty"`
 }
 
 // Options change what Scan reads.
@@ -54,6 +75,9 @@ type Options struct {
 	TrustIgnores bool
 	// Exclude lists extra glob patterns to skip, in .skillsnifferignore syntax.
 	Exclude []string
+	// IncludeDeps also scans dependency folders such as node_modules and
+	// Python virtual environments, which are skipped by default.
+	IncludeDeps bool
 	// Workers sets how many files are read and checked in parallel. Zero
 	// means one per CPU.
 	Workers int
@@ -107,7 +131,14 @@ func Scan(root string, rs []rules.Rule, opt Options) (Result, error) {
 			return nil
 		}
 		if d.IsDir() {
-			if p != absRoot && (skipDirs[d.Name()] || ignore.match(rel, true)) {
+			if p == absRoot {
+				return nil
+			}
+			if vcsDirs[d.Name()] || ignore.match(rel, true) {
+				return filepath.SkipDir
+			}
+			if !opt.IncludeDeps && isDepDir(p, d.Name()) {
+				res.SkippedDeps = append(res.SkippedDeps, rel)
 				return filepath.SkipDir
 			}
 			return nil
@@ -127,7 +158,21 @@ func Scan(root string, rs []rules.Rule, opt Options) (Result, error) {
 	res.Unreadable = append(res.Unreadable, unreadable...)
 	sort.Strings(res.Unreadable)
 	Sort(res.Findings)
+	res.Findings = dedupe(res.Findings)
 	return res, nil
+}
+
+// dedupe drops repeated findings from a sorted list. A hidden folder, for
+// example, is reported by every file inside it, but listed once.
+func dedupe(fs []finding.Finding) []finding.Finding {
+	out := fs[:0]
+	for i, f := range fs {
+		if i > 0 && f == fs[i-1] {
+			continue
+		}
+		out = append(out, f)
+	}
+	return out
 }
 
 // run reads and checks the files in parallel.
