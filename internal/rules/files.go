@@ -181,7 +181,7 @@ var disguisedFile = Rule{
 		if kind == "" {
 			return nil
 		}
-		return []Hit{{Evidence: fmt.Sprintf("%s is really a %s file", f.Base(), kind)}}
+		return []Hit{{Evidence: fmt.Sprintf("%s holds %s data, not text", f.Base(), kind)}}
 	},
 }
 
